@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 112" role="img" aria-labelledby="title desc">
+  <title id="title">InvestSmart AI</title>
+  <desc id="desc">Green ascending bars and upward arrow beside the InvestSmart AI wordmark.</desc>
+  <defs>
+    <linearGradient id="growth" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#00B978"/>
+      <stop offset="1" stop-color="#20F0A0"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8 8)">
+    <path d="M8 80H88" fill="none" stroke="#163B37" stroke-width="3" stroke-linecap="round"/>
+    <rect x="14" y="54" width="13" height="26" rx="2" fill="url(#growth)"/>
+    <rect x="36" y="40" width="13" height="40" rx="2" fill="url(#growth)"/>
+    <rect x="58" y="24" width="13" height="56" rx="2" fill="url(#growth)"/>
+    <path d="M10 52L34 36L52 40L82 10" fill="none" stroke="url(#growth)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M63 10H82V29" fill="none" stroke="url(#growth)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="116" y="72" font-family="Inter, Arial, Helvetica, sans-serif" font-size="48" font-weight="750" letter-spacing="-1.8" fill="#F7FAFC">InvestSmart</text>
+  <text x="407" y="72" font-family="Inter, Arial, Helvetica, sans-serif" font-size="48" font-weight="750" letter-spacing="-1.8" fill="#19E69A">AI</text>
+</svg>

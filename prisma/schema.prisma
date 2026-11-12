@@ -1,0 +1,318 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../server/node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  fullName           String
+  email              String               @unique
+  passwordHash       String
+  role               Role                 @default(USER)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  aiConversations    AIConversation[]
+  bookmarks          Bookmark[]
+  lessonProgress     LessonProgress[]
+  portfolioSnapshots PortfolioSnapshot[]
+  quizAttempts       QuizAttempt[]
+  transactions       TradingTransaction[]
+  achievements       UserAchievement[]
+  profile            UserProfile?
+  holdings           VirtualHolding[]
+  virtualOrders      VirtualOrder[]
+  wallets            VirtualWallet?
+}
+
+model UserProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  bio       String?
+  city      String?
+  country   String?
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LessonCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  lessons   Lesson[]
+}
+
+model Lesson {
+  id               String           @id @default(cuid())
+  title            String
+  slug             String           @unique
+  description      String
+  difficulty       LessonDifficulty @default(BEGINNER)
+  estimatedMinutes Int
+  content          String
+  keyTakeaways     String[]
+  categoryId       String
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  category         LessonCategory   @relation(fields: [categoryId], references: [id])
+  progresses       LessonProgress[]
+}
+
+model LessonProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  lessonId    String
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  completed   Boolean   @default(false)
+  lesson      Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+}
+
+model QuizCategory {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  createdAt DateTime       @default(now())
+  questions QuizQuestion[]
+}
+
+model QuizQuestion {
+  id           String         @id @default(cuid())
+  categoryId   String
+  question     String
+  difficulty   QuizDifficulty @default(BEGINNER)
+  explanation  String
+  createdAt    DateTime       @default(now())
+  answers      QuizAnswer[]
+  options      QuizOption[]
+  quizCategory QuizCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+}
+
+model QuizOption {
+  id         String       @id @default(cuid())
+  questionId String
+  text       String
+  isCorrect  Boolean      @default(false)
+  question   QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model QuizAttempt {
+  id          String       @id @default(cuid())
+  userId      String
+  score       Int
+  total       Int
+  percentage  Float
+  completedAt DateTime     @default(now())
+  answers     QuizAnswer[]
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model QuizAnswer {
+  id               String       @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String?
+  isCorrect        Boolean
+  attempt          QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question         QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model VirtualWallet {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  startingBalance Decimal  @db.Decimal(18, 2)
+  currentBalance  Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Asset {
+  id           String               @id @default(cuid())
+  name         String
+  ticker       String               @unique
+  price        Decimal              @db.Decimal(18, 4)
+  symbol       String?
+  sector       String?
+  category     String               @default("EQUITY")
+  volume       Decimal              @default(0) @db.Decimal(20, 2)
+  createdAt    DateTime             @default(now())
+  transactions TradingTransaction[]
+  holdings     VirtualHolding[]
+  orders       VirtualOrder[]
+}
+
+model VirtualHolding {
+  id               String   @id @default(cuid())
+  userId           String
+  assetId          String
+  quantity         Decimal  @default(0) @db.Decimal(18, 6)
+  reservedQuantity Decimal  @default(0) @db.Decimal(18, 6)
+  avgCost          Decimal  @db.Decimal(18, 4)
+  updatedAt        DateTime @updatedAt
+  asset            Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, assetId])
+}
+
+model TradingTransaction {
+  id          String           @id @default(cuid())
+  userId      String
+  assetId     String
+  orderId     String?
+  type        TradingOrderSide
+  quantity    Decimal          @db.Decimal(18, 6)
+  price       Decimal          @db.Decimal(18, 4)
+  total       Decimal          @db.Decimal(18, 2)
+  fee         Decimal          @default(0) @db.Decimal(18, 2)
+  realizedPnl Decimal          @default(0) @db.Decimal(18, 2)
+  timestamp   DateTime         @default(now())
+  asset       Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  order       VirtualOrder?    @relation(fields: [orderId], references: [id])
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, timestamp])
+}
+
+model VirtualOrder {
+  id             String               @id @default(cuid())
+  reference      String               @unique
+  idempotencyKey String?
+  userId         String
+  assetId        String
+  side           TradingOrderSide
+  type           TradingOrderType
+  status         TradingOrderStatus   @default(OPEN)
+  quantity       Decimal              @db.Decimal(18, 6)
+  filledQuantity Decimal              @default(0) @db.Decimal(18, 6)
+  limitPrice     Decimal?             @db.Decimal(18, 4)
+  executionPrice Decimal?             @db.Decimal(18, 4)
+  reservedCash   Decimal              @default(0) @db.Decimal(18, 2)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  filledAt       DateTime?
+  cancelledAt    DateTime?
+  transactions   TradingTransaction[]
+  asset          Asset                @relation(fields: [assetId], references: [id])
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, createdAt])
+}
+
+model PortfolioSnapshot {
+  id        String   @id @default(cuid())
+  userId    String
+  value     Decimal  @db.Decimal(18, 2)
+  pnl       Decimal  @db.Decimal(18, 2)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AIConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  title     String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AIMessage[]
+}
+
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  createdAt      DateTime       @default(now())
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model MarketNews {
+  id          String   @id @default(cuid())
+  title       String
+  summary     String
+  source      String
+  category    String
+  publishedAt DateTime @default(now())
+  url         String?
+  createdAt   DateTime @default(now())
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  targetId  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FinanceArticle {
+  id        String   @id @default(cuid())
+  title     String
+  category  String
+  content   String
+  excerpt   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model UserAchievement {
+  id         String   @id @default(cuid())
+  userId     String
+  name       String
+  achievedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ApplicationSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum LessonDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum QuizDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum TradingOrderSide {
+  BUY
+  SELL
+}
+
+enum TradingOrderType {
+  MARKET
+  LIMIT
+}
+
+enum TradingOrderStatus {
+  OPEN
+  FILLED
+  CANCELLED
+}
