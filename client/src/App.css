@@ -670,6 +670,10 @@
   width: min(100%, 520px);
 }
 
+.auth-card h1 {
+  color: #94a3b8;
+}
+
 .auth-brand {
   margin-bottom: 1rem;
 }
