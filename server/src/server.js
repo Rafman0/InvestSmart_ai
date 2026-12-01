@@ -2,6 +2,7 @@ const app = require('./app')
 const prisma = require('./config/prisma')
 const marketSimulation = require('./services/marketSimulation')
 const trading = require('./services/tradingService')
+const { syncPlans } = require('./services/subscriptionService')
 
 const PORT = process.env.PORT || 5000
 
@@ -21,6 +22,7 @@ const startServer = () => {
     if (shuttingDown) return
     try {
       await prisma.$connect()
+      await syncPlans()
       await marketSimulation.start({
         afterTick: trading.processOpenOrdersForAllUsers
       })

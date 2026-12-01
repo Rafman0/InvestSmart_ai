@@ -1303,3 +1303,436 @@
     transition-duration: 0.01ms;
   }
 }
+
+/* Pricing, Checkout, and Subscription System */
+.text-slate-muted {
+  color: #cbd5e1;
+}
+
+.pricing-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.25rem;
+}
+
+.pricing-subtitle {
+  color: #cbd5e1;
+  max-width: 640px;
+  margin: 0.65rem 0 0;
+}
+
+.pricing-skeleton {
+  height: 460px;
+}
+
+.pricing-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: 1.75rem;
+  border-radius: 22px;
+  background: rgba(11, 25, 48, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pricing-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(25, 230, 154, 0.35);
+}
+
+.pricing-card.is-recommended {
+  background: linear-gradient(180deg, rgba(16, 40, 68, 0.98) 0%, rgba(11, 25, 48, 0.96) 100%);
+  border: 2px solid #19e69a;
+  box-shadow: 0 20px 44px rgba(25, 230, 154, 0.16);
+}
+
+.pricing-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.pricing-plan-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #19e69a;
+}
+
+.recommended-pill,
+.current-plan-pill {
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.recommended-pill {
+  background: linear-gradient(135deg, #19e69a, #00b978);
+  color: #071426;
+}
+
+.current-plan-pill {
+  background: rgba(25, 230, 154, 0.14);
+  border: 1px solid rgba(25, 230, 154, 0.35);
+  color: #19e69a;
+}
+
+.pricing-amount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.pricing-amount-row strong {
+  font-size: 2.5rem;
+  line-height: 1;
+  color: #f7fafc;
+}
+
+.pricing-amount-row span {
+  color: #94a3b8;
+  font-size: 0.95rem;
+}
+
+.pricing-billing-note,
+.pricing-converted-note {
+  display: block;
+  margin-top: 0.3rem;
+  color: #94a3b8;
+  font-size: 0.82rem;
+}
+
+.pricing-converted-note {
+  color: #19e69a;
+}
+
+.pricing-description {
+  margin: 1rem 0 1.25rem;
+  color: #cbd5e1;
+  font-size: 0.96rem;
+}
+
+.pricing-benefits {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.65rem;
+  flex: 1;
+}
+
+.pricing-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: #e2e8f0;
+  font-size: 0.92rem;
+}
+
+.pricing-benefits svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #19e69a;
+}
+
+.checkout-subheading {
+  font-size: 1.05rem;
+  margin: 1.2rem 0 0.85rem;
+}
+
+.checkout-account-box {
+  padding: 1.1rem 1.25rem;
+  border-radius: 16px;
+  background: rgba(7, 20, 38, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.checkout-account-box h3 {
+  font-size: 0.98rem;
+  margin-bottom: 0.8rem;
+}
+
+.checkout-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.9rem;
+}
+
+.checkout-meta-grid small {
+  display: block;
+  color: #94a3b8;
+}
+
+.checkout-summary-rows {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.checkout-summary-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  color: #cbd5e1;
+  font-size: 0.94rem;
+}
+
+.checkout-total-row {
+  padding-top: 0.85rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 1.06rem;
+  color: #f7fafc;
+}
+
+.checkout-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  margin-bottom: 0;
+}
+
+.checkout-callback-card {
+  max-width: 580px;
+}
+
+.callback-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 1rem;
+}
+
+.callback-icon.success {
+  background: rgba(25, 230, 154, 0.14);
+  color: #19e69a;
+}
+
+.callback-icon.failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+.upgrade-gate-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  padding: 1.5rem;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(25, 230, 154, 0.08), rgba(11, 25, 48, 0.95));
+  border: 1px solid rgba(25, 230, 154, 0.25);
+}
+
+.upgrade-gate-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: rgba(25, 230, 154, 0.14);
+  color: #19e69a;
+}
+
+.upgrade-gate-body {
+  flex: 1 1 260px;
+}
+
+.upgrade-gate-body h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.2rem;
+}
+
+.upgrade-gate-body p {
+  margin: 0;
+  color: #cbd5e1;
+}
+
+.upgrade-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.subscription-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.85rem;
+}
+
+.sub-meta-box {
+  padding: 0.95rem 1.05rem;
+  border-radius: 14px;
+  background: rgba(7, 20, 38, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.sub-meta-box small {
+  display: block;
+  color: #94a3b8;
+  margin-bottom: 0.25rem;
+}
+
+.sub-status-pill {
+  display: inline-block;
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.sub-status-pill.status-active,
+.sub-status-pill.status-success {
+  background: rgba(25, 230, 154, 0.14);
+  color: #19e69a;
+}
+
+.sub-status-pill.status-pending {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+
+.sub-status-pill.status-expired,
+.sub-status-pill.status-cancelled,
+.sub-status-pill.status-failed,
+.sub-status-pill.status-abandoned,
+.sub-status-pill.status-none {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.ai-quota-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.ai-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #19e69a, #00b978);
+  transition: width 0.25s ease;
+}
+
+.billing-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #94a3b8;
+  font-size: 0.83rem;
+  margin-bottom: 0;
+}
+
+.sub-subheading {
+  font-size: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.sub-benefits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.6rem;
+}
+
+.sub-benefit-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(7, 20, 38, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 0.88rem;
+  color: #e2e8f0;
+}
+
+.sub-benefit-chip svg {
+  color: #19e69a;
+  flex: 0 0 auto;
+}
+
+.sub-payment-table {
+  --bs-table-bg: transparent;
+  font-size: 0.9rem;
+}
+
+.empty-sub-state {
+  padding: 1.2rem;
+  border-radius: 14px;
+  background: rgba(7, 20, 38, 0.6);
+  border: 1px dashed rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+  text-align: center;
+}
+
+.advanced-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(25, 230, 154, 0.1);
+  border: 1px solid rgba(25, 230, 154, 0.3);
+  color: #f7fafc;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.advanced-toggle-pill input {
+  accent-color: #19e69a;
+}
+
+.news-ai-explanation {
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
+  background: rgba(25, 230, 154, 0.08);
+  border: 1px solid rgba(25, 230, 154, 0.22);
+  font-size: 0.9rem;
+  color: #e2e8f0;
+}
+
+.glossary-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 12px;
+  background: rgba(7, 20, 38, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+}
+
+.glossary-search input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f7fafc;
+  font-size: 0.9rem;
+}
+
+.lesson-locked {
+  opacity: 0.92;
+  border-style: dashed;
+}

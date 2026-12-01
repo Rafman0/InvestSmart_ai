@@ -51,6 +51,57 @@ const lessons = [
       'Small consistent actions matter'
     ],
     category: 'Compound Interest'
+  },
+  {
+    id: 'lesson-int-1',
+    title: 'Portfolio Diversification & Asset Allocation',
+    slug: 'portfolio-diversification-asset-allocation',
+    description:
+      'Design balanced allocations across equities, ETFs, and fixed income to manage volatility.',
+    difficulty: 'INTERMEDIATE',
+    estimatedMinutes: 12,
+    content:
+      'Asset allocation determines how your capital is split across uncorrelated asset classes. Combining broad equity ETFs with defensive bond exposure helps smooth drawdowns without abandoning long-term growth.',
+    keyTakeaways: [
+      'Correlation drives diversification benefit',
+      'Rebalancing enforces buy-low, sell-high discipline',
+      'Risk tolerance should match time horizon'
+    ],
+    category: 'Portfolio Strategy'
+  },
+  {
+    id: 'lesson-int-2',
+    title: 'Reading Financial Statements & Valuation Multiples',
+    slug: 'reading-financial-statements-valuation-multiples',
+    description:
+      'Evaluate revenue quality, operating margins, cash flow, and P/E ratios with confidence.',
+    difficulty: 'INTERMEDIATE',
+    estimatedMinutes: 15,
+    content:
+      'Price alone never tells you if a stock is cheap or expensive. Comparing enterprise value, free cash flow conversion, and earnings growth against sector peers reveals whether expectations are realistic.',
+    keyTakeaways: [
+      'Free cash flow validates accounting profit',
+      'Valuation multiples depend on growth and risk',
+      'Compare margins across industry peers'
+    ],
+    category: 'Fundamental Analysis'
+  },
+  {
+    id: 'lesson-adv-1',
+    title: 'Macro Cycles, Yield Curves & Risk-Adjusted Returns',
+    slug: 'macro-cycles-yield-curves-risk-adjusted-returns',
+    description:
+      'Analyze interest-rate regimes, Sharpe ratios, and drawdown control across market cycles.',
+    difficulty: 'ADVANCED',
+    estimatedMinutes: 18,
+    content:
+      'Interest-rate expectations reprice long-duration assets first. Measuring Sharpe ratio, maximum drawdown, and sector cyclicality helps serious learners understand why two portfolios with identical returns carry very different risks.',
+    keyTakeaways: [
+      'Yield curve shifts signal changing growth expectations',
+      'Risk-adjusted return matters more than raw return',
+      'Position sizing protects capital during regime shifts'
+    ],
+    category: 'Macro & Portfolio Risk'
   }
 ]
 
@@ -251,7 +302,7 @@ const ensureQuizQuestions = async () =>
     }
   })
 
-const getLessons = async userId => {
+const getLessons = async (userId, activePlanCode = 'STARTER') => {
   const savedIds = await ensureLessons()
   const completedLessons = await prisma.lessonProgress.findMany({
     where: { userId, completed: true },
@@ -260,16 +311,60 @@ const getLessons = async userId => {
   const completedIds = new Set(
     completedLessons.map(progress => progress.lessonId)
   )
+  const canAccessAdvancedLessons =
+    activePlanCode === 'INTERMEDIATE' || activePlanCode === 'ADVANCED'
+
   return lessons.map(lesson => {
     const id = savedIds.get(lesson.id)
-    return { ...lesson, id, completed: completedIds.has(id) }
+    const requiresIntermediate = lesson.difficulty !== 'BEGINNER'
+    const locked = requiresIntermediate && !canAccessAdvancedLessons
+
+    if (locked) {
+      return {
+        id,
+        title: lesson.title,
+        slug: lesson.slug,
+        description: lesson.description,
+        difficulty: lesson.difficulty,
+        estimatedMinutes: lesson.estimatedMinutes,
+        category: lesson.category,
+        completed: false,
+        locked: true,
+        requiredPlan: 'INTERMEDIATE',
+        content: null,
+        keyTakeaways: []
+      }
+    }
+
+    return {
+      ...lesson,
+      id,
+      completed: completedIds.has(id),
+      locked: false,
+      requiredPlan: requiresIntermediate ? 'INTERMEDIATE' : 'STARTER'
+    }
   })
 }
 
-const markLessonComplete = async (userId, lessonId) => {
+const markLessonComplete = async (userId, lessonId, activePlanCode = 'STARTER') => {
   const savedIds = await ensureLessons()
-  const savedLessonId = savedIds.get(lessonId)
-  if (!savedLessonId) return null
+  const matchedLesson = lessons.find(
+    l => l.id === lessonId || savedIds.get(l.id) === lessonId
+  )
+  const savedLessonId = matchedLesson ? savedIds.get(matchedLesson.id) : null
+  if (!savedLessonId || !matchedLesson) return null
+
+  const canAccessAdvancedLessons =
+    activePlanCode === 'INTERMEDIATE' || activePlanCode === 'ADVANCED'
+  if (matchedLesson.difficulty !== 'BEGINNER' && !canAccessAdvancedLessons) {
+    const error = new Error(
+      'Upgrade to Intermediate or Advanced to access and complete intermediate/advanced lessons.'
+    )
+    error.status = 403
+    error.code = 'PLAN_UPGRADE_REQUIRED'
+    error.requiredPlan = 'INTERMEDIATE'
+    throw error
+  }
 
   return prisma.lessonProgress.upsert({
     where: {
@@ -349,11 +444,11 @@ const getNews = () => news
 
 const getArticles = () => articles
 
-const getUserDashboard = async user => {
+const getUserDashboard = async (user, activePlanCode = 'NONE') => {
   const account = await tradingService.getAccount(user)
   const [userLessons, attempts, snapshots, completedProgress] =
     await Promise.all([
-      getLessons(user.id),
+      getLessons(user.id, activePlanCode),
       prisma.quizAttempt.findMany({
         where: { userId: user.id },
         select: { percentage: true }

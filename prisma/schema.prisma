@@ -27,6 +27,11 @@ model User {
   holdings           VirtualHolding[]
   virtualOrders      VirtualOrder[]
   wallets            VirtualWallet?
+  subscriptions      UserSubscription[]
+  subscriptionPayments SubscriptionPayment[]
+  aiUsagePeriods     AITutorUsagePeriod[]
+  virtualPortfolios  VirtualPortfolio[]
+  supportTickets     SupportTicket[]
 }
 
 model UserProfile {
@@ -333,4 +338,186 @@ enum TradingOrderStatus {
   OPEN
   FILLED
   CANCELLED
+}
+
+enum SubscriptionPlanCode {
+  STARTER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  ABANDONED
+}
+
+model SubscriptionPlan {
+  id                    String                 @id @default(cuid())
+  code                  SubscriptionPlanCode   @unique
+  name                  String
+  description           String
+  monthlyPriceUsdCents  Int
+  billingInterval       String                 @default("MONTHLY")
+  aiMonthlyLimit        Int
+  benefits              String[]
+  isRecommended         Boolean                @default(false)
+  isActive              Boolean                @default(true)
+  sortOrder             Int
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  subscriptions         UserSubscription[]
+  payments              SubscriptionPayment[]
+}
+
+model UserSubscription {
+  id                       String                 @id @default(cuid())
+  userId                   String
+  planId                   String
+  planCode                 SubscriptionPlanCode
+  status                   SubscriptionStatus     @default(PENDING)
+  startDate                DateTime?
+  expiryDate               DateTime?
+  nextBillingDate          DateTime?
+  cancelledAt              DateTime?
+  cancelAtPeriodEnd        Boolean                @default(false)
+  renewalType              String                 @default("MANUAL_MONTHLY")
+  paystackPlanCode         String?
+  paystackSubscriptionCode String?
+  paystackCustomerCode     String?
+  lastPaymentReference     String?
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+  user                     User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                     SubscriptionPlan       @relation(fields: [planId], references: [id])
+  payments                 SubscriptionPayment[]
+  aiUsagePeriods           AITutorUsagePeriod[]
+
+  @@index([userId, status])
+  @@index([userId, expiryDate])
+}
+
+model SubscriptionPayment {
+  id                       String               @id @default(cuid())
+  userId                   String
+  subscriptionId           String?
+  planId                   String
+  planCode                 SubscriptionPlanCode
+  reference                String               @unique
+  status                   PaymentStatus        @default(PENDING)
+  amountMinor              Int
+  currency                 String
+  usdPriceCents            Int
+  exchangeRateUsed         Decimal?             @db.Decimal(18, 6)
+  paystackTransactionId    String?
+  paystackAccessCode       String?
+  paystackAuthorizationUrl String?
+  channel                  String?
+  paidAt                   DateTime?
+  gatewayResponse          String?
+  webhookEventsCount       Int                  @default(0)
+  lastWebhookAt            DateTime?
+  rawMetadata              Json?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+  user                     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription             UserSubscription?    @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  plan                     SubscriptionPlan     @relation(fields: [planId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model PaystackWebhookEvent {
+  id          String   @id @default(cuid())
+  eventKey    String   @unique
+  eventType   String
+  reference   String?
+  payload     Json
+  processedAt DateTime @default(now())
+}
+
+model AITutorUsagePeriod {
+  id             String               @id @default(cuid())
+  userId         String
+  subscriptionId String
+  planCode       SubscriptionPlanCode
+  periodStart    DateTime
+  periodEnd      DateTime
+  questionsUsed  Int                  @default(0)
+  questionLimit  Int
+  lastQuestionAt DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription   UserSubscription     @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, subscriptionId, periodStart])
+  @@index([userId, periodEnd])
+}
+
+model VirtualPortfolio {
+  id              String                    @id @default(cuid())
+  userId          String
+  name            String
+  strategyNote    String?
+  startingBalance Decimal                   @db.Decimal(18, 2)
+  currentBalance  Decimal                   @db.Decimal(18, 2)
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holdings        VirtualPortfolioHolding[]
+  trades          VirtualPortfolioTrade[]
+
+  @@unique([userId, name])
+  @@index([userId, createdAt])
+}
+
+model VirtualPortfolioHolding {
+  id          String           @id @default(cuid())
+  portfolioId String
+  ticker      String
+  quantity    Decimal          @db.Decimal(18, 6)
+  avgCost     Decimal          @db.Decimal(18, 4)
+  updatedAt   DateTime         @updatedAt
+  portfolio   VirtualPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioId, ticker])
+}
+
+model VirtualPortfolioTrade {
+  id          String           @id @default(cuid())
+  portfolioId String
+  ticker      String
+  side        TradingOrderSide
+  quantity    Decimal          @db.Decimal(18, 6)
+  price       Decimal          @db.Decimal(18, 4)
+  total       Decimal          @db.Decimal(18, 2)
+  createdAt   DateTime         @default(now())
+  portfolio   VirtualPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, createdAt])
+}
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  userId    String
+  subject   String
+  message   String
+  priority  String   @default("PRIORITY")
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

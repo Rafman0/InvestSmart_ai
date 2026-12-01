@@ -16,8 +16,8 @@ import {
   Route,
   Routes,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
-import axios from "axios";
 import {
   Area,
   AreaChart,
@@ -36,8 +36,10 @@ import {
   CheckCircle2,
   ChevronRight,
   Coins,
+  CreditCard,
   GraduationCap,
   LayoutDashboard,
+  Lock,
   Menu,
   Newspaper,
   ShieldCheck,
@@ -50,21 +52,32 @@ import {
 } from "lucide-react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./App.css";
+import { api, formatShortDate } from "./api";
+import {
+  CheckoutCallbackPage,
+  CheckoutPage,
+  HomepagePricingSection,
+  PricingPage,
+  PublicFooter,
+  PublicNavbar,
+  SubscriptionDashboardSection,
+  UpgradeGateBanner,
+} from "./components/SubscriptionViews";
+import {
+  IntermediateLessonsExtras,
+  PrioritySupportPanel,
+  QuizzesExtras,
+} from "./components/PremiumFeatures";
 
 const TradingTerminal = lazy(() => import("./components/TradingTerminal"));
 
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "/api",
-  withCredentials: true,
-});
-
 const featureCards = [
   {
-    title: "AI Financial Tutor",
+    title: "Finley AI Financial Tutor",
     icon: BrainCircuit,
     description:
-      "Learn core investing concepts in plain language with guided explanations.",
-    action: "Ask a question",
+      "Learn core investing concepts in plain language with guided explanations from Finley AI.",
+    action: "Ask Finley AI",
   },
   {
     title: "Beginner Investment Lessons",
@@ -132,6 +145,127 @@ const faqItems = [
     answer:
       "Use the sign-up flow to register, confirm your details, and start learning immediately.",
   },
+  {
+    question: "What is a stock?",
+    answer: (
+      <>
+        <p>
+          A stock represents a share of ownership in a company. When you buy a
+          company&apos;s stock, you become a partial owner of that company.
+        </p>
+        <p>
+          If the company performs well and its value increases, the value of
+          your shares may rise. You may also earn money through dividends if
+          the company distributes profits.
+        </p>
+        <p>
+          However, stocks can also lose value, meaning you could lose some or
+          all of the money you invested.
+        </p>
+      </>
+    ),
+  },
+  {
+    question: "What is inflation?",
+    answer: (
+      <>
+        <p>
+          Inflation is the general increase in the prices of goods and services
+          over time, which reduces the purchasing power of money.
+        </p>
+        <p>
+          For example, if ₦10,000 could buy you groceries today, but next year
+          those same groceries cost ₦12,000, inflation has reduced the value of
+          your money.
+        </p>
+        <p>
+          This means that even if your money remains the same amount, it may
+          buy fewer things in the future.
+        </p>
+      </>
+    ),
+  },
+  {
+    question: "How does compound interest work?",
+    answer: (
+      <>
+        <p>
+          Compound interest is interest earned on both your original money and
+          the interest you&apos;ve already accumulated.
+        </p>
+        <p>
+          Unlike simple interest, which is calculated only on your initial
+          investment, compound interest allows your money to grow progressively
+          faster over time.
+        </p>
+        <p>For example, if you invest $1,000 at 10% annual interest:</p>
+        <div className="table-responsive">
+          <table className="table table-dark table-sm">
+            <thead>
+              <tr>
+                <th scope="col">Year</th>
+                <th scope="col">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>$1,100</td></tr>
+              <tr><th scope="row">2</th><td>$1,210</td></tr>
+              <tr><th scope="row">3</th><td>$1,331</td></tr>
+              <tr><th scope="row">4</th><td>$1,464.10</td></tr>
+              <tr><th scope="row">5</th><td>$1,610.51</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          You earn interest on your growing balance, not just your original
+          $1,000.
+        </p>
+        <p>
+          The longer your money stays invested and compounds, the more powerful
+          the effect can become.
+        </p>
+      </>
+    ),
+  },
+  {
+    question: "What is investment risk?",
+    answer: (
+      <>
+        <p>
+          Investment risk is the possibility that an investment may not perform
+          as expected, causing you to lose money or earn less than anticipated.
+        </p>
+        <p>
+          Every investment carries some level of risk. Some investments are
+          relatively stable, while others can experience significant price
+          fluctuations.
+        </p>
+        <p>Examples include:</p>
+        <ul>
+          <li>
+            Market risk: The overall market declines, causing investments to
+            lose value.
+          </li>
+          <li>
+            Inflation risk: Your returns fail to keep up with rising prices.
+          </li>
+          <li>
+            Company risk: A business performs poorly, reducing the value of its
+            stock.
+          </li>
+          <li>
+            Liquidity risk: You cannot easily sell an investment when you need
+            your money.
+          </li>
+        </ul>
+        <p>
+          Understanding risk helps investors make informed decisions, diversify
+          their investments, and avoid investing money they cannot afford to
+          lose.
+        </p>
+      </>
+    ),
+  },
 ];
 
 const AuthContext = createContext(null);
@@ -148,7 +282,18 @@ function App() {
 
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [subscriptionSummary, setSubscriptionSummary] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+
+  const refreshSubscription = useCallback(async () => {
+    try {
+      const { data } = await api.get("/subscriptions/me");
+      setSubscriptionSummary(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -162,7 +307,10 @@ function AuthProvider({ children }) {
     api
       .get("/auth/me")
       .then(({ data }) => {
-        if (active) setUser(data.user);
+        if (active) {
+          setUser(data.user);
+          setSubscriptionSummary(data.subscriptionSummary || null);
+        }
       })
       .catch((error) => {
         if (error.response?.status !== 401) {
@@ -178,17 +326,25 @@ function AuthProvider({ children }) {
     };
   }, []);
 
-  const login = useCallback(async (payload) => {
-    const response = await api.post("/auth/login", payload);
-    setUser(response.data.user);
-    return response.data;
-  }, []);
+  const login = useCallback(
+    async (payload) => {
+      const response = await api.post("/auth/login", payload);
+      setUser(response.data.user);
+      await refreshSubscription();
+      return response.data;
+    },
+    [refreshSubscription],
+  );
 
-  const register = useCallback(async (payload) => {
-    const response = await api.post("/auth/register", payload);
-    setUser(response.data.user);
-    return response.data;
-  }, []);
+  const register = useCallback(
+    async (payload) => {
+      const response = await api.post("/auth/register", payload);
+      setUser(response.data.user);
+      await refreshSubscription();
+      return response.data;
+    },
+    [refreshSubscription],
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -197,12 +353,29 @@ function AuthProvider({ children }) {
       console.error("Could not clear the server session.", error);
     } finally {
       setUser(null);
+      setSubscriptionSummary(null);
     }
   }, []);
 
   const value = useMemo(
-    () => ({ user, authLoading, login, register, logout }),
-    [user, authLoading, login, register, logout],
+    () => ({
+      user,
+      subscriptionSummary,
+      refreshSubscription,
+      authLoading,
+      login,
+      register,
+      logout,
+    }),
+    [
+      user,
+      subscriptionSummary,
+      refreshSubscription,
+      authLoading,
+      login,
+      register,
+      logout,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -212,9 +385,40 @@ function useAuth() {
 }
 
 function AppRouter() {
+  const { user, authLoading, subscriptionSummary, refreshSubscription } = useAuth();
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route
+        path="/pricing"
+        element={
+          <PricingPage
+            user={user}
+            authLoading={authLoading}
+            subscriptionSummary={subscriptionSummary}
+          />
+        }
+      />
+      <Route
+        path="/checkout"
+        element={
+          <CheckoutPage
+            user={user}
+            authLoading={authLoading}
+            subscriptionSummary={subscriptionSummary}
+          />
+        }
+      />
+      <Route
+        path="/checkout/callback"
+        element={
+          <CheckoutCallbackPage
+            user={user}
+            authLoading={authLoading}
+            refreshSubscription={refreshSubscription}
+          />
+        }
+      />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route
@@ -222,6 +426,14 @@ function AppRouter() {
         element={
           <ProtectedRoute>
             <DashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/subscription"
+        element={
+          <ProtectedRoute>
+            <SubscriptionPage />
           </ProtectedRoute>
         }
       />
@@ -324,99 +536,11 @@ function BrandLogo({
 }
 
 function LandingPage() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const { user, authLoading } = useAuth();
-  const closeMenu = () => setMenuOpen(false);
+  const { user, authLoading, subscriptionSummary } = useAuth();
 
   return (
     <div className="landing-shell">
-      <header className="landing-header">
-        <nav className="navbar navbar-expand-lg">
-          <div className="container">
-            <a
-              className="navbar-brand"
-              href="#top"
-              aria-label="Go to home page"
-              onClick={closeMenu}
-            >
-              <BrandLogo compact />
-            </a>
-            <button
-              className="navbar-toggler"
-              type="button"
-              aria-label={
-                menuOpen ? "Close navigation menu" : "Open navigation menu"
-              }
-              data-bs-toggle="collapse"
-              data-bs-target="#mainNav"
-              aria-controls="mainNav"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((value) => !value)}
-            >
-              <span className="navbar-toggler-icon" />
-            </button>
-            <div
-              className={`collapse navbar-collapse ${menuOpen ? "show" : ""}`}
-              id="mainNav"
-            >
-              <ul className="navbar-nav ms-auto align-items-lg-center gap-lg-2">
-                {["Home", "About", "Learning Hub", "FAQs"].map((item) => (
-                  <li className="nav-item" key={item}>
-                    <a
-                      className="nav-link"
-                      href={
-                        item === "Home"
-                          ? "#top"
-                          : item === "About"
-                            ? "#about"
-                            : item === "Learning Hub"
-                              ? "#features"
-                              : "#faq"
-                      }
-                      onClick={closeMenu}
-                    >
-                      {item}
-                    </a>
-                  </li>
-                ))}
-                {!authLoading &&
-                  (user ? (
-                    <li className="nav-item">
-                      <Link
-                        className="btn btn-primary nav-cta"
-                        to="/dashboard"
-                        onClick={closeMenu}
-                      >
-                        Dashboard
-                      </Link>
-                    </li>
-                  ) : (
-                    <>
-                      <li className="nav-item">
-                        <Link
-                          className="nav-link"
-                          to="/login"
-                          onClick={closeMenu}
-                        >
-                          Login
-                        </Link>
-                      </li>
-                      <li className="nav-item">
-                        <Link
-                          className="btn btn-primary nav-cta"
-                          to="/register"
-                          onClick={closeMenu}
-                        >
-                          Get Started
-                        </Link>
-                      </li>
-                    </>
-                  ))}
-              </ul>
-            </div>
-          </div>
-        </nav>
-      </header>
+      <PublicNavbar user={user} authLoading={authLoading} />
 
       <main id="top">
         <section className="hero-section">
@@ -490,7 +614,7 @@ function LandingPage() {
                       <p>{description}</p>
                       <Link
                         to={
-                          title === "AI Financial Tutor"
+                          title.includes("Finley AI")
                             ? "/ai-tutor"
                             : title === "Beginner Investment Lessons"
                               ? "/lessons"
@@ -621,6 +745,10 @@ function LandingPage() {
           </div>
         </section>
 
+        <HomepagePricingSection
+          currentPlanCode={subscriptionSummary?.activePlanCode || "NONE"}
+        />
+
         <section className="section section-alt" id="faq">
           <div className="container">
             <div className="section-heading">
@@ -631,7 +759,11 @@ function LandingPage() {
               {faqItems.map((item) => (
                 <div className="faq-item" key={item.question}>
                   <h3>{item.question}</h3>
-                  <p>{item.answer}</p>
+                  {typeof item.answer === "string" ? (
+                    <p>{item.answer}</p>
+                  ) : (
+                    item.answer
+                  )}
                 </div>
               ))}
             </div>
@@ -639,60 +771,23 @@ function LandingPage() {
         </section>
       </main>
 
-      <footer className="landing-footer">
-        <div className="container">
-          <div className="row g-4">
-            <div className="col-md-4">
-              <BrandLogo />
-              <p>
-                InvestSmart AI helps beginners build practical financial
-                knowledge through lessons, simulations, and clear educational
-                support.
-              </p>
-            </div>
-            <div className="col-md-2">
-              <h4>Explore</h4>
-              <ul>
-                <li>
-                  <a href="#features">Features</a>
-                </li>
-                <li>
-                  <a href="#about">About</a>
-                </li>
-                <li>
-                  <a href="#faq">FAQ</a>
-                </li>
-              </ul>
-            </div>
-            <div className="col-md-3">
-              <h4>Contact</h4>
-              <ul>
-                <li>samboyambanuyiro@gmail.com</li>
-                <li>08168844998</li>
-                <li>Education-first team</li>
-              </ul>
-            </div>
-            <div className="col-md-3">
-              <h4>Legal</h4>
-              <ul>
-                <li>Privacy Policy</li>
-                <li>Terms of Service</li>
-                <li>Educational Disclaimer</li>
-              </ul>
-            </div>
-          </div>
-          <div className="copyright">
-            © 2026 InvestSmart AI. All rights reserved.
-          </div>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   );
+}
+
+function getSafeRedirect(searchParams) {
+  const target = searchParams.get("redirect") || "";
+  return target.startsWith("/") && !target.startsWith("//")
+    ? target
+    : "/dashboard";
 }
 
 function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams);
   const [form, setForm] = useState({
     email: "",
     password: "",
@@ -716,7 +811,7 @@ function LoginPage() {
         email: form.email.trim(),
         password: form.password,
       });
-      navigate("/dashboard");
+      navigate(redirectTarget);
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -762,7 +857,15 @@ function LoginPage() {
         </button>
         <div className="form-footer">
           <span>Need an account?</span>
-          <Link to="/register">Create one</Link>
+          <Link
+            to={
+              redirectTarget !== "/dashboard"
+                ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
+                : "/register"
+            }
+          >
+            Create one
+          </Link>
         </div>
       </form>
     </AuthShell>
@@ -772,6 +875,8 @@ function LoginPage() {
 function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams);
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -803,7 +908,7 @@ function RegisterPage() {
         password: form.password,
         passwordConfirmation: form.passwordConfirmation,
       });
-      navigate("/dashboard");
+      navigate(redirectTarget);
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -870,7 +975,15 @@ function RegisterPage() {
         </button>
         <div className="form-footer">
           <span>Already a member?</span>
-          <Link to="/login">Log in</Link>
+          <Link
+            to={
+              redirectTarget !== "/dashboard"
+                ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+                : "/login"
+            }
+          >
+            Log in
+          </Link>
         </div>
       </form>
     </AuthShell>
@@ -896,46 +1009,38 @@ function DashboardPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const { logout } = useAuth();
+  const { logout, subscriptionSummary, refreshSubscription } = useAuth();
+
+  const fetchDashboard = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await api.get("/dashboard");
+      setData(response.data);
+    } catch (err) {
+      if (err.response?.status === 401) {
+        logout();
+        return;
+      }
+
+      const message =
+        err.response?.data?.message ||
+        "The dashboard service is unavailable right now.";
+
+      setError(message);
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [logout]);
 
   useEffect(() => {
-    let mounted = true;
-
-    const fetchDashboard = async () => {
-      setLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/dashboard");
-        if (mounted) {
-          setData(response.data);
-        }
-      } catch (err) {
-        if (!mounted) return;
-        if (err.response?.status === 401) {
-          logout();
-          return;
-        }
-
-        const message =
-          err.response?.data?.message ||
-          "The dashboard service is unavailable right now.";
-
-        setError(message);
-        setData(null);
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
     fetchDashboard();
+  }, [fetchDashboard]);
 
-    return () => {
-      mounted = false;
-    };
-  }, [logout]);
+  const activeSummary = data?.subscriptionSummary || subscriptionSummary;
+  const aiRemaining = activeSummary?.aiUsage?.remainingQuestions;
 
   if (loading && !data) {
     return <DashboardSkeleton />;
@@ -1132,15 +1237,58 @@ function DashboardPage() {
         </div>
       </div>
 
+      <SubscriptionDashboardSection
+        summary={activeSummary}
+        loading={loading}
+        onRefresh={async () => {
+          await refreshSubscription();
+          await fetchDashboard();
+        }}
+      />
+
       <div className="cta-box mt-4">
         <div>
-          <span className="eyebrow">AI Tutor</span>
+          <span className="eyebrow">Finley AI</span>
           <h3>Need a quick explanation?</h3>
+          {activeSummary?.aiUsage?.hasAccess && (
+            <small className="text-slate-muted">
+              {aiRemaining} Finley AI questions remaining this month
+            </small>
+          )}
         </div>
         <Link className="btn btn-primary" to="/ai-tutor">
-          Ask the tutor
+          Ask Finley AI
         </Link>
       </div>
+    </DashboardLayout>
+  );
+}
+
+function SubscriptionPage() {
+  const { logout, subscriptionSummary, refreshSubscription } = useAuth();
+  const [loading, setLoading] = useState(!subscriptionSummary);
+
+  useEffect(() => {
+    setLoading(true);
+    refreshSubscription().finally(() => setLoading(false));
+  }, [refreshSubscription]);
+
+  return (
+    <DashboardLayout logout={logout}>
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">Membership & billing</span>
+          <h1>Subscription & payment history</h1>
+        </div>
+      </div>
+      <SubscriptionDashboardSection
+        summary={subscriptionSummary}
+        loading={loading}
+        onRefresh={refreshSubscription}
+      />
+      <PrioritySupportPanel
+        activePlanCode={subscriptionSummary?.activePlanCode || "NONE"}
+      />
     </DashboardLayout>
   );
 }
@@ -1149,15 +1297,16 @@ function DashboardLayout({ children, logout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navItems = [
     { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
+    { label: "Subscription", to: "/subscription", icon: CreditCard },
     { label: "Learning Hub", to: "/lessons", icon: BookOpen },
-    { label: "AI Tutor", to: "/ai-tutor", icon: BrainCircuit },
+    { label: "Finley AI", to: "/ai-tutor", icon: BrainCircuit },
     { label: "Trading Simulator", to: "/simulator", icon: Coins },
     { label: "Market News", to: "/news", icon: Newspaper },
     { label: "Quizzes", to: "/quizzes", icon: Target },
     { label: "Personal Finance", to: "/finance", icon: Wallet },
     { label: "My Portfolio", to: "/dashboard", icon: BriefcaseBusiness },
     { label: "My Progress", to: "/lessons", icon: GraduationCap },
-    { label: "Settings", to: "/dashboard", icon: UserRound },
+    { label: "Settings", to: "/subscription", icon: UserRound },
   ];
 
   useEffect(() => {
@@ -1280,72 +1429,137 @@ function DashboardSkeleton() {
 }
 
 function LessonsPage() {
+  const { logout, subscriptionSummary } = useAuth();
   const [lessons, setLessons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [gate, setGate] = useState(null);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
-    const fetchLessons = async () => {
-      const { data } = await api.get("/lessons");
-      setLessons(data);
-    };
-    fetchLessons();
+    setLoading(true);
+    api
+      .get("/lessons")
+      .then(({ data }) => {
+        setLessons(data);
+        setGate(null);
+      })
+      .catch((err) => {
+        if (err.response?.status === 403) {
+          setGate(err.response.data);
+        } else {
+          setActionError(err.response?.data?.message || "Unable to load lessons.");
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const handleComplete = async (lessonId) => {
-    await api.post(`/lessons/${lessonId}/complete`);
-    setLessons((current) =>
-      current.map((lesson) =>
-        lesson.id === lessonId ? { ...lesson, completed: true } : lesson,
-      ),
-    );
+    setActionError("");
+    try {
+      await api.post(`/lessons/${lessonId}/complete`);
+      setLessons((current) =>
+        current.map((lesson) =>
+          lesson.id === lessonId ? { ...lesson, completed: true } : lesson,
+        ),
+      );
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message || "Unable to mark lesson complete.",
+      );
+    }
   };
 
   return (
-    <DashboardLayout logout={useAuth().logout}>
+    <DashboardLayout logout={logout}>
       <div className="page-header">
         <div>
           <span className="eyebrow">Learning hub</span>
-          <h1>Beginner investment lessons</h1>
+          <h1>Investment lessons & paths</h1>
         </div>
       </div>
-      <div className="row g-4">
-        {lessons.map((lesson) => (
-          <div className="col-lg-6" key={lesson.id}>
-            <div className="lesson-card">
-              <div className="lesson-meta">
-                <span>{lesson.category}</span>
-                <span>{lesson.difficulty}</span>
-                <span>{lesson.estimatedMinutes} min</span>
+      {actionError && <div className="alert alert-danger mb-3">{actionError}</div>}
+      {loading ? (
+        <div className="skeleton chart-skeleton" />
+      ) : gate ? (
+        <UpgradeGateBanner
+          title="Unlock investment lessons"
+          message={gate.message}
+          requiredPlan={gate.requiredPlan || "STARTER"}
+          currentPlan={gate.currentPlan || "NONE"}
+        />
+      ) : (
+        <>
+          <div className="row g-4">
+            {lessons.map((lesson) => (
+              <div className="col-lg-6" key={lesson.id}>
+                <div className={`lesson-card${lesson.locked ? " lesson-locked" : ""}`}>
+                  <div className="lesson-meta">
+                    <span>{lesson.category}</span>
+                    <span>{lesson.difficulty}</span>
+                    <span>{lesson.estimatedMinutes} min</span>
+                    {lesson.locked && (
+                      <span className="badge-tag mb-0">
+                        <Lock size={12} /> {lesson.requiredPlan}
+                      </span>
+                    )}
+                  </div>
+                  <h3>{lesson.title}</h3>
+                  <p>{lesson.description}</p>
+                  {lesson.locked ? (
+                    <div className="mt-3">
+                      <p className="text-slate-muted small">
+                        Available on Intermediate ($5/month) and Advanced ($10/month) plans.
+                      </p>
+                      <Link
+                        className="btn btn-outline-light btn-sm"
+                        to={`/checkout?plan=${lesson.requiredPlan || "INTERMEDIATE"}`}
+                      >
+                        Upgrade to unlock
+                      </Link>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="lesson-content-preview">{lesson.content}</div>
+                      <ul>
+                        {lesson.keyTakeaways.map((takeaway) => (
+                          <li key={takeaway}>{takeaway}</li>
+                        ))}
+                      </ul>
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => handleComplete(lesson.id)}
+                        disabled={lesson.completed}
+                      >
+                        {lesson.completed ? "Completed" : "Mark as completed"}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              <h3>{lesson.title}</h3>
-              <p>{lesson.description}</p>
-              <div className="lesson-content-preview">{lesson.content}</div>
-              <ul>
-                {lesson.keyTakeaways.map((takeaway) => (
-                  <li key={takeaway}>{takeaway}</li>
-                ))}
-              </ul>
-              <button
-                className="btn btn-primary"
-                onClick={() => handleComplete(lesson.id)}
-                disabled={lesson.completed}
-              >
-                {lesson.completed ? "Completed" : "Mark as completed"}
-              </button>
-            </div>
+            ))}
           </div>
-        ))}
-      </div>
+          <IntermediateLessonsExtras
+            activePlanCode={subscriptionSummary?.activePlanCode || "NONE"}
+          />
+        </>
+      )}
     </DashboardLayout>
   );
 }
 
 function TutorPage() {
+  const { logout, refreshSubscription } = useAuth();
+  const [status, setStatus] = useState(null);
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [limitNotice, setLimitNotice] = useState("");
+  const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState([
     {
       id: 1,
       role: "assistant",
       content:
-        "Welcome to InvestSmart AI. Ask about stocks, diversification, compound interest, or budgeting.",
+        "Hello! I am Finley AI, your financial education tutor. Ask about stocks, diversification, compound interest, or budgeting.",
     },
   ]);
   const [draft, setDraft] = useState("");
@@ -1355,81 +1569,198 @@ function TutorPage() {
     "What is the difference between a stock and a bond?",
   ];
 
+  const loadStatus = useCallback(async () => {
+    try {
+      const { data } = await api.get("/tutor/status");
+      setStatus(data);
+    } catch {
+      setStatus(null);
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+
   const sendMessage = async (value) => {
     const query = value.trim();
-    if (!query) return;
+    if (!query || sending) return;
+    setLimitNotice("");
     setMessages((current) => [
       ...current,
       { id: Date.now(), role: "user", content: query },
     ]);
     setDraft("");
+    setSending(true);
     try {
-      const { data } = await api.post("/tutor/chat", { message: query });
+      const { data } = await api.post("/tutor/chat", {
+        message: query,
+        mode: advancedMode ? "advanced" : "standard",
+      });
+      if (data.usage) {
+        setStatus((curr) => ({ ...(curr || {}), ...data.usage, hasAccess: true }));
+      }
+      refreshSubscription();
       setMessages((current) => [
         ...current,
         { id: Date.now() + 1, role: "assistant", content: data.answer },
       ]);
     } catch (error) {
+      const errData = error.response?.data;
+      if (error.response?.status === 429 && errData?.details?.usage) {
+        setStatus((curr) => ({
+          ...(curr || {}),
+          ...errData.details.usage,
+          hasAccess: true,
+        }));
+        setLimitNotice(errData.message);
+      } else if (error.response?.status === 403) {
+        setLimitNotice(errData?.message || "A subscription is required for Finley AI.");
+        await loadStatus();
+      }
       setMessages((current) => [
         ...current,
         {
           id: Date.now() + 2,
           role: "assistant",
           content:
-            "I could not answer that right now. Try a different beginner finance question.",
+            errData?.message ||
+            "I could not answer that right now. Please try again in a moment.",
         },
       ]);
+    } finally {
+      setSending(false);
     }
   };
 
+  const quotaReached =
+    status?.hasAccess && Number(status.remainingQuestions) <= 0;
+  const usagePercent =
+    status?.questionLimit > 0
+      ? Math.min(
+          100,
+          Math.round((status.questionsUsed / status.questionLimit) * 100),
+        )
+      : 0;
+
   return (
-    <DashboardLayout logout={useAuth().logout}>
+    <DashboardLayout logout={logout}>
       <div className="page-header">
         <div>
-          <span className="eyebrow">AI tutor</span>
-          <h1>Ask about investing basics</h1>
+          <span className="eyebrow">Finley AI</span>
+          <h1>Your AI financial education tutor</h1>
         </div>
       </div>
-      <div className="tutor-layout">
-        <div className="tutor-panel">
-          <div className="chat-window">
-            {messages.map((message) => (
-              <div key={message.id} className={`chat-bubble ${message.role}`}>
-                <strong>
-                  {message.role === "assistant" ? "AI Tutor" : "You"}
-                </strong>
-                <p>{message.content}</p>
+
+      {statusLoading ? (
+        <div className="skeleton chart-skeleton" />
+      ) : !status?.hasAccess ? (
+        <UpgradeGateBanner
+          title="Unlock Finley AI"
+          message="Finley AI is available on Starter (limited monthly questions), Intermediate (200/month), and Advanced (500/month)."
+          requiredPlan="STARTER"
+          currentPlan={status?.planCode || "NONE"}
+        />
+      ) : (
+        <>
+          <div className="panel-card mb-4">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+              <div>
+                <span className="eyebrow mb-1">
+                  {status.planCode} plan allowance
+                </span>
+                <h3 className="mb-1">
+                  {status.remainingQuestions} of {status.questionLimit} questions
+                  remaining this month
+                </h3>
+                <small className="text-slate-muted">
+                  {status.questionsUsed} used • Resets{" "}
+                  {formatShortDate(status.resetsAt)}
+                </small>
               </div>
-            ))}
+              {status.advancedAssistant && (
+                <label className="advanced-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={advancedMode}
+                    onChange={(e) => setAdvancedMode(e.target.checked)}
+                  />
+                  <Sparkles size={15} />
+                  <span>Advanced Assistant Mode</span>
+                </label>
+              )}
+            </div>
+            <div className="ai-quota-track mt-3">
+              <div
+                className="ai-quota-fill"
+                style={{ width: `${usagePercent}%` }}
+              />
+            </div>
           </div>
-          <div className="chat-actions">
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows="3"
-              placeholder="Ask a beginner finance question..."
-            />
-            <button
-              className="btn btn-primary"
-              onClick={() => sendMessage(draft)}
-            >
-              Send
-            </button>
+
+          {(limitNotice || quotaReached) && (
+            <div className="alert alert-warning mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <span>
+                {limitNotice ||
+                  `You have used all ${status.questionLimit} Finley AI questions for this billing cycle.`}
+              </span>
+              <Link className="btn btn-primary btn-sm" to="/pricing">
+                Upgrade plan
+              </Link>
+            </div>
+          )}
+
+          <div className="tutor-layout">
+            <div className="tutor-panel">
+              <div className="chat-window">
+                {messages.map((message) => (
+                  <div key={message.id} className={`chat-bubble ${message.role}`}>
+                    <strong>
+                      {message.role === "assistant" ? "Finley AI" : "You"}
+                    </strong>
+                    <p>{message.content}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="chat-actions">
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows="3"
+                  disabled={quotaReached || sending}
+                  placeholder={
+                    quotaReached
+                      ? "Monthly Finley AI question limit reached."
+                      : "Ask Finley AI a finance or investing question..."
+                  }
+                />
+                <button
+                  className="btn btn-primary"
+                  disabled={quotaReached || sending}
+                  onClick={() => sendMessage(draft)}
+                >
+                  {sending ? "Thinking..." : "Ask Finley AI"}
+                </button>
+              </div>
+            </div>
+            <div className="suggestion-panel">
+              <h3>Suggested questions</h3>
+              {suggestions.map((item) => (
+                <button
+                  key={item}
+                  className="suggestion-pill"
+                  disabled={quotaReached || sending}
+                  onClick={() => sendMessage(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="suggestion-panel">
-          <h3>Suggested questions</h3>
-          {suggestions.map((item) => (
-            <button
-              key={item}
-              className="suggestion-pill"
-              onClick={() => sendMessage(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      </div>
+        </>
+      )}
     </DashboardLayout>
   );
 }
@@ -1444,57 +1775,141 @@ function SimulatorPage() {
 }
 
 function NewsPage() {
+  const { logout, subscriptionSummary } = useAuth();
   const [news, setNews] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [gate, setGate] = useState(null);
+  const [explanations, setExplanations] = useState({});
+  const [explainingId, setExplainingId] = useState(null);
+  const [newsError, setNewsError] = useState("");
+  const activePlan = subscriptionSummary?.activePlanCode || "NONE";
 
   useEffect(() => {
-    const fetchNews = async () => {
-      const { data } = await api.get("/news");
-      setNews(data);
-    };
-    fetchNews();
+    setLoading(true);
+    api
+      .get("/news")
+      .then(({ data }) => {
+        setNews(data);
+        setGate(null);
+      })
+      .catch((err) => {
+        if (err.response?.status === 403) {
+          setGate(err.response.data);
+        } else {
+          setNewsError(err.response?.data?.message || "Unable to load market news.");
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
+  const explainNews = async (newsId, depth = "intermediate") => {
+    setExplainingId(`${newsId}-${depth}`);
+    setNewsError("");
+    try {
+      const { data } = await api.post(`/news/${newsId}/explain`, { depth });
+      setExplanations((curr) => ({ ...curr, [newsId]: data }));
+    } catch (err) {
+      setNewsError(
+        err.response?.data?.message || "Unable to explain this headline right now.",
+      );
+    } finally {
+      setExplainingId(null);
+    }
+  };
+
   return (
-    <DashboardLayout logout={useAuth().logout}>
+    <DashboardLayout logout={logout}>
       <div className="page-header">
         <div>
           <span className="eyebrow">Market news</span>
-          <h1>Latest financial headlines</h1>
+          <h1>AI market news explanations</h1>
         </div>
       </div>
-      <div className="row g-4">
-        {news.map((item) => (
-          <div className="col-lg-4" key={item.id}>
-            <div className="news-card">
-              <span className="badge-tag">{item.category}</span>
-              <h3>{item.title}</h3>
-              <p>{item.summary}</p>
-              <div className="news-meta">
-                <span>{item.source}</span>
-                <span>{new Date(item.publishedAt).toLocaleDateString()}</span>
+      {newsError && <div className="alert alert-danger mb-3">{newsError}</div>}
+      {loading ? (
+        <div className="skeleton chart-skeleton" />
+      ) : gate ? (
+        <UpgradeGateBanner
+          title="Unlock AI market news explanations"
+          message={gate.message}
+          requiredPlan={gate.requiredPlan || "INTERMEDIATE"}
+          currentPlan={gate.currentPlan || activePlan}
+        />
+      ) : (
+        <div className="row g-4">
+          {news.map((item) => (
+            <div className="col-lg-4" key={item.id}>
+              <div className="news-card d-flex flex-column justify-content-between">
+                <div>
+                  <span className="badge-tag">{item.category}</span>
+                  <h3>{item.title}</h3>
+                  <p>{item.summary}</p>
+                  <div className="news-meta">
+                    <span>{item.source}</span>
+                    <span>{new Date(item.publishedAt).toLocaleDateString()}</span>
+                  </div>
+                  {explanations[item.id] && (
+                    <div className="news-ai-explanation mt-3">
+                      <small className="eyebrow mb-1">
+                        Finley AI ({explanations[item.id].depth})
+                      </small>
+                      <p className="mb-0">{explanations[item.id].explanation}</p>
+                    </div>
+                  )}
+                </div>
+                <div className="d-grid gap-2 mt-3">
+                  <button
+                    className="btn btn-outline-light"
+                    disabled={explainingId === `${item.id}-intermediate`}
+                    onClick={() => explainNews(item.id, "intermediate")}
+                  >
+                    {explainingId === `${item.id}-intermediate`
+                      ? "Analyzing..."
+                      : "Explain this news with Finley AI"}
+                  </button>
+                  {activePlan === "ADVANCED" && (
+                    <button
+                      className="btn btn-primary btn-sm"
+                      disabled={explainingId === `${item.id}-advanced`}
+                      onClick={() => explainNews(item.id, "advanced")}
+                    >
+                      {explainingId === `${item.id}-advanced`
+                        ? "Running deep analysis..."
+                        : "Advanced market analysis"}
+                    </button>
+                  )}
+                </div>
               </div>
-              <button className="btn btn-outline-light mt-3">
-                Explain this news with AI
-              </button>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </DashboardLayout>
   );
 }
 
 function QuizzesPage() {
+  const { logout, subscriptionSummary } = useAuth();
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [gate, setGate] = useState(null);
 
   useEffect(() => {
-    const fetchQuizzes = async () => {
-      const { data } = await api.get("/quizzes");
-      setQuestions(data);
-    };
-    fetchQuizzes();
+    setLoading(true);
+    api
+      .get("/quizzes")
+      .then(({ data }) => {
+        setQuestions(data);
+        setGate(null);
+      })
+      .catch((err) => {
+        if (err.response?.status === 403) {
+          setGate(err.response.data);
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const submitQuiz = async () => {
@@ -1503,87 +1918,125 @@ function QuizzesPage() {
   };
 
   return (
-    <DashboardLayout logout={useAuth().logout}>
+    <DashboardLayout logout={logout}>
       <div className="page-header">
         <div>
           <span className="eyebrow">Quizzes</span>
           <h1>Test your investing knowledge</h1>
         </div>
       </div>
-      <div className="quiz-list">
-        {questions.map((question, index) => (
-          <div className="quiz-card" key={question.id}>
-            <h3>
-              {index + 1}. {question.question}
-            </h3>
-            <div className="option-list">
-              {question.options.map((option, optionIndex) => (
-                <label key={option} className="option-item">
-                  <input
-                    type="radio"
-                    name={question.id}
-                    checked={answers[question.id] === optionIndex}
-                    onChange={() =>
-                      setAnswers((current) => ({
-                        ...current,
-                        [question.id]: optionIndex,
-                      }))
-                    }
-                  />
-                  <span>{option}</span>
-                </label>
-              ))}
-            </div>
+      {loading ? (
+        <div className="skeleton chart-skeleton" />
+      ) : gate ? (
+        <UpgradeGateBanner
+          title="Unlock weekly investment quizzes"
+          message={gate.message}
+          requiredPlan={gate.requiredPlan || "STARTER"}
+          currentPlan={gate.currentPlan || "NONE"}
+        />
+      ) : (
+        <>
+          <div className="quiz-list">
+            {questions.map((question, index) => (
+              <div className="quiz-card" key={question.id}>
+                <h3>
+                  {index + 1}. {question.question}
+                </h3>
+                <div className="option-list">
+                  {question.options.map((option, optionIndex) => (
+                    <label key={option} className="option-item">
+                      <input
+                        type="radio"
+                        name={question.id}
+                        checked={answers[question.id] === optionIndex}
+                        onChange={() =>
+                          setAnswers((current) => ({
+                            ...current,
+                            [question.id]: optionIndex,
+                          }))
+                        }
+                      />
+                      <span>{option}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <button className="btn btn-primary" onClick={submitQuiz}>
+              Submit quiz
+            </button>
+            {result && (
+              <div className="result-card">
+                <h3>Results</h3>
+                <p>Total questions: {result.totalQuestions}</p>
+                <p>Correct answers: {result.correctAnswers}</p>
+                <p>Incorrect answers: {result.incorrectAnswers}</p>
+                <p>Final score: {result.score.toFixed(0)}%</p>
+              </div>
+            )}
           </div>
-        ))}
-        <button className="btn btn-primary" onClick={submitQuiz}>
-          Submit quiz
-        </button>
-        {result && (
-          <div className="result-card">
-            <h3>Results</h3>
-            <p>Total questions: {result.totalQuestions}</p>
-            <p>Correct answers: {result.correctAnswers}</p>
-            <p>Incorrect answers: {result.incorrectAnswers}</p>
-            <p>Final score: {result.score.toFixed(0)}%</p>
-          </div>
-        )}
-      </div>
+          <QuizzesExtras
+            activePlanCode={subscriptionSummary?.activePlanCode || "NONE"}
+          />
+        </>
+      )}
     </DashboardLayout>
   );
 }
 
 function FinancePage() {
+  const { logout } = useAuth();
   const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [gate, setGate] = useState(null);
 
   useEffect(() => {
-    const fetchArticles = async () => {
-      const { data } = await api.get("/articles");
-      setArticles(data);
-    };
-    fetchArticles();
+    setLoading(true);
+    api
+      .get("/articles")
+      .then(({ data }) => {
+        setArticles(data);
+        setGate(null);
+      })
+      .catch((err) => {
+        if (err.response?.status === 403) {
+          setGate(err.response.data);
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   return (
-    <DashboardLayout logout={useAuth().logout}>
+    <DashboardLayout logout={logout}>
       <div className="page-header">
         <div>
           <span className="eyebrow">Personal finance</span>
           <h1>Build stronger money habits</h1>
         </div>
       </div>
-      <div className="row g-4">
-        {articles.map((article) => (
-          <div className="col-md-6" key={article.id}>
-            <div className="news-card">
-              <span className="badge-tag">{article.category}</span>
-              <h3>{article.title}</h3>
-              <p>{article.excerpt}</p>
-              <p>{article.content}</p>
+      {loading ? (
+        <div className="skeleton chart-skeleton" />
+      ) : gate ? (
+        <UpgradeGateBanner
+          title="Unlock personal finance lessons"
+          message={gate.message}
+          requiredPlan={gate.requiredPlan || "STARTER"}
+          currentPlan={gate.currentPlan || "NONE"}
+        />
+      ) : (
+        <div className="row g-4">
+          {articles.map((article) => (
+            <div className="col-md-6" key={article.id}>
+              <div className="news-card">
+                <span className="badge-tag">{article.category}</span>
+                <h3>{article.title}</h3>
+                <p>{article.excerpt}</p>
+                <p>{article.content}</p>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </DashboardLayout>
   );
 }

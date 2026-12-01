@@ -38,6 +38,8 @@ import {
   createChart,
 } from "lightweight-charts";
 import "./TradingTerminal.css";
+import { UpgradeGateBanner } from "./SubscriptionViews";
+import { TradingAdvancedPanels } from "./TradingAdvancedPanels";
 
 const apiBase = import.meta.env.VITE_API_URL || "/api";
 const tradingApi = axios.create({
@@ -454,6 +456,7 @@ export default function TradingTerminal({ logout }) {
   const [chartState, setChartState] = useState(null);
   const [bookState, setBookState] = useState(null);
   const [terminal, setTerminal] = useState(null);
+  const [subscriptionGate, setSubscriptionGate] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -533,11 +536,17 @@ export default function TradingTerminal({ logout }) {
     const loadAccount = async () => {
       try {
         await refreshTerminal();
-        if (active) setError("");
+        if (active) {
+          setError("");
+          setSubscriptionGate(null);
+        }
       } catch (requestError) {
         if (!active) return;
         if (requestError.response?.status === 401) {
           logout();
+        } else if (requestError.response?.status === 403) {
+          setSubscriptionGate(requestError.response.data);
+          setError("");
         } else {
           setError(
             requestError.response?.data?.message ||
@@ -810,6 +819,21 @@ export default function TradingTerminal({ logout }) {
   };
 
   const portfolioChart = terminal?.portfolio?.performance || [];
+  const canUseLimitOrders = terminal?.entitlements?.limitOrders ?? true;
+  const activePlanCode = terminal?.entitlements?.planCode || "NONE";
+
+  if (subscriptionGate) {
+    return (
+      <section className="trading-terminal" aria-label="Virtual trading terminal">
+        <UpgradeGateBanner
+          title="Unlock the virtual trading simulator"
+          message={subscriptionGate.message}
+          requiredPlan={subscriptionGate.requiredPlan || "STARTER"}
+          currentPlan={subscriptionGate.currentPlan || "NONE"}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="trading-terminal" aria-label="Virtual trading terminal">
@@ -1028,17 +1052,26 @@ export default function TradingTerminal({ logout }) {
             <button type="button" className={side === "SELL" ? "sell active" : "sell"} onClick={() => setSide("SELL")}>Sell</button>
           </div>
           <div className="terminal-order-type" role="group" aria-label="Order type">
-            {["MARKET", "LIMIT"].map(item => (
-              <button
-                type="button"
-                key={item}
-                className={orderType === item ? "active" : ""}
-                onClick={() => {
-                  setOrderType(item);
-                  setLimitPrice(selectedAsset?.price?.toFixed(2) || "");
-                }}
-              >{item === "MARKET" ? "Market" : "Limit"}</button>
-            ))}
+            {["MARKET", "LIMIT"].map(item => {
+              const limitLocked = item === "LIMIT" && !canUseLimitOrders;
+              return (
+                <button
+                  type="button"
+                  key={item}
+                  className={orderType === item ? "active" : ""}
+                  onClick={() => {
+                    if (limitLocked) {
+                      setError("Limit orders require an Intermediate ($5/month) or Advanced ($10/month) plan.");
+                      return;
+                    }
+                    setOrderType(item);
+                    setLimitPrice(selectedAsset?.price?.toFixed(2) || "");
+                  }}
+                >
+                  {item === "MARKET" ? "Market" : limitLocked ? "Limit (Intermediate+)" : "Limit"}
+                </button>
+              );
+            })}
           </div>
           <form onSubmit={reviewOrder} className="terminal-order-form">
             <div className="terminal-field">
@@ -1194,6 +1227,8 @@ export default function TradingTerminal({ logout }) {
           )}
         </div>
       </section>
+
+      <TradingAdvancedPanels activePlanCode={activePlanCode} assets={assets} />
 
       <details className="terminal-education">
         <summary><CircleHelp size={15} /> Trading concepts &amp; simulation help <ChevronDown size={14} /></summary>

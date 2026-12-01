@@ -14,6 +14,7 @@ const {
   sessionCookieOptions
 } = require('./config/auth')
 const { authMiddleware } = require('./middleware/auth')
+const { attachEntitlement, requirePlan } = require('./middleware/entitlements')
 const {
   getUserDashboard,
   getLessons,
@@ -31,10 +32,20 @@ const {
   createUser,
   publicUser
 } = require('./services/authService')
-const { getTutorResponse } = require('./services/aiService')
+const { getTutorResponse, explainMarketNews } = require('./services/aiService')
+const {
+  SubscriptionError,
+  consumeAiQuestion,
+  getFinleyAiStatus,
+  getUserSubscriptionSummary,
+  refundAiQuestion
+} = require('./services/subscriptionService')
+const { PaystackError } = require('./services/paystackService')
+const premium = require('./services/premiumService')
 const marketData = require('./services/marketData')
 const tradingService = require('./services/tradingService')
 const tradingRouter = require('./routes/trading')
+const subscriptionsRouter = require('./routes/subscriptions')
 
 const app = express()
 const configuredOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
@@ -108,26 +119,38 @@ app.use(
   })
 )
 app.use((req, res, next) => {
+  if (req.path === '/api/payments/webhook') {
+    return next()
+  }
   const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
   if (isMutation && req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
     return res.status(403).json({ message: 'Request origin is not allowed.' })
   }
   return next()
 })
-app.use(express.json({ limit: '1mb' }))
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf
+    }
+  })
+)
 app.use(morgan('dev'))
 app.use(rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 200,
   skip: req =>
-    req.method === 'GET' &&
-    (req.path === '/api/trading/assets' ||
-      req.path.startsWith('/api/trading/assets/'))
+    req.path === '/api/payments/webhook' ||
+    (req.method === 'GET' &&
+      (req.path === '/api/trading/assets' ||
+        req.path.startsWith('/api/trading/assets/')))
 }))
 app.use('/api/trading/assets', rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 600
 }))
+app.use('/api', subscriptionsRouter)
 app.use('/api/trading', tradingRouter)
 
 app.get('/api/health', (req, res) => {
@@ -214,50 +237,97 @@ app.post('/api/auth/logout', (req, res) => {
   return res.json({ success: true })
 })
 
-app.get('/api/auth/me', authMiddleware, (req, res) => {
-  res.json({ user: req.user })
-})
-
-app.get('/api/dashboard', authMiddleware, asyncRoute(async (req, res) => {
-  res.json(await getUserDashboard(req.authenticatedUser))
+app.get('/api/auth/me', authMiddleware, asyncRoute(async (req, res) => {
+  const subscriptionSummary = await getUserSubscriptionSummary(req.user.id)
+  res.json({ user: req.user, subscriptionSummary })
 }))
 
-app.get('/api/lessons', authMiddleware, asyncRoute(async (req, res) => {
-  res.json(await getLessons(req.user.id))
+app.get('/api/dashboard', authMiddleware, attachEntitlement, asyncRoute(async (req, res) => {
+  const [dashboard, subscriptionSummary] = await Promise.all([
+    getUserDashboard(req.authenticatedUser, req.activePlanCode),
+    getUserSubscriptionSummary(req.user.id)
+  ])
+  res.json({ ...dashboard, subscriptionSummary })
+}))
+
+app.get('/api/lessons', authMiddleware, requirePlan('STARTER'), asyncRoute(async (req, res) => {
+  res.json(await getLessons(req.user.id, req.activePlanCode))
 }))
 
 app.post(
   '/api/lessons/:lessonId/complete',
   authMiddleware,
+  requirePlan('STARTER'),
   asyncRoute(async (req, res) => {
-  const progress = await markLessonComplete(req.user.id, req.params.lessonId)
-  if (!progress) return res.status(404).json({ message: 'Lesson not found.' })
-  res.json({ success: true, progress })
+    try {
+      const progress = await markLessonComplete(
+        req.user.id,
+        req.params.lessonId,
+        req.activePlanCode
+      )
+      if (!progress) return res.status(404).json({ message: 'Lesson not found.' })
+      return res.json({ success: true, progress })
+    } catch (error) {
+      if (error.status === 403) {
+        return res.status(403).json({
+          code: error.code || 'PLAN_UPGRADE_REQUIRED',
+          requiredPlan: error.requiredPlan || 'INTERMEDIATE',
+          message: error.message
+        })
+      }
+      throw error
+    }
   })
 )
 
-app.get('/api/quizzes', authMiddleware, asyncRoute(async (req, res) => {
+app.get('/api/quizzes', authMiddleware, requirePlan('STARTER'), asyncRoute(async (req, res) => {
   res.json(await getQuizzes())
 }))
 
 app.post(
   '/api/quizzes/:quizId/submit',
   authMiddleware,
+  requirePlan('STARTER'),
   asyncRoute(async (req, res) => {
     const result = await submitQuiz(req.user.id, req.body || {})
     res.json(result)
   })
 )
 
-app.get('/api/news', authMiddleware, (req, res) => {
+app.get('/api/quizzes/reports', authMiddleware, requirePlan('INTERMEDIATE'), asyncRoute(async (req, res) => {
+  res.json(await premium.getDetailedQuizReports(req.user.id))
+}))
+
+app.get('/api/news', authMiddleware, requirePlan('INTERMEDIATE'), (req, res) => {
   res.json(getNews())
 })
 
-app.get('/api/articles', authMiddleware, (req, res) => {
+app.post('/api/news/:newsId/explain', authMiddleware, requirePlan('INTERMEDIATE'), asyncRoute(async (req, res) => {
+  const depth = String(req.body?.depth || 'intermediate').toLowerCase()
+  if (depth === 'advanced' && req.activeTierRank < 3) {
+    return res.status(403).json({
+      code: 'PLAN_UPGRADE_REQUIRED',
+      requiredPlan: 'ADVANCED',
+      currentPlan: req.activePlanCode,
+      message: 'Advanced market analysis explanations require the Advanced plan.'
+    })
+  }
+
+  const newsItem = getNews().find(item => item.id === req.params.newsId)
+  if (!newsItem) {
+    return res.status(404).json({ message: 'News item not found.' })
+  }
+  const explanation = await explainMarketNews(newsItem, {
+    advanced: depth === 'advanced' && req.activeTierRank >= 3
+  })
+  return res.json(explanation)
+}))
+
+app.get('/api/articles', authMiddleware, requirePlan('STARTER'), (req, res) => {
   res.json(getArticles())
 })
 
-app.get('/api/simulator', authMiddleware, asyncRoute(async (req, res) => {
+app.get('/api/simulator', authMiddleware, requirePlan('STARTER'), asyncRoute(async (req, res) => {
   const account = await tradingService.getAccount(req.authenticatedUser)
   res.json({
     wallet: {
@@ -273,7 +343,7 @@ app.get('/api/simulator', authMiddleware, asyncRoute(async (req, res) => {
   })
 }))
 
-app.post('/api/simulator/trade', authMiddleware, asyncRoute(async (req, res) => {
+app.post('/api/simulator/trade', authMiddleware, requirePlan('STARTER'), asyncRoute(async (req, res) => {
   try {
     const trade = req.body || {}
     if (
@@ -381,22 +451,111 @@ app.get('/api/admin/stats', authMiddleware, asyncRoute(async (req, res) => {
   return res.json(await getAdminStats())
 }))
 
-app.post('/api/tutor/chat', authMiddleware, async (req, res) => {
+app.get('/api/tutor/status', authMiddleware, asyncRoute(async (req, res) => {
+  res.json(await getFinleyAiStatus(req.user.id))
+}))
+
+app.post('/api/tutor/chat', authMiddleware, requirePlan('STARTER'), async (req, res) => {
+  const { message, mode } = req.body || {}
+  if (typeof message !== 'string' || !message.trim()) {
+    return res
+      .status(400)
+      .json({ message: 'Please enter a question to continue.' })
+  }
+
+  const wantsAdvanced = String(mode || '').toLowerCase() === 'advanced'
+  if (wantsAdvanced && req.activeTierRank < 3) {
+    return res.status(403).json({
+      code: 'PLAN_UPGRADE_REQUIRED',
+      requiredPlan: 'ADVANCED',
+      currentPlan: req.activePlanCode,
+      message: 'The Advanced Finley AI financial learning assistant requires the Advanced plan.'
+    })
+  }
+
+  let consumedUsage = null
   try {
-    const { message } = req.body
-    if (!message || !message.trim()) {
-      return res
-        .status(400)
-        .json({ message: 'Please enter a question to continue.' })
-    }
-    const response = await getTutorResponse(message)
-    return res.json(response)
+    const consumed = await consumeAiQuestion(req.user.id)
+    consumedUsage = consumed.usage
+    const response = await getTutorResponse(message.trim(), {
+      advanced: wantsAdvanced
+    })
+    return res.json({
+      ...response,
+      usage: consumed.usage
+    })
   } catch (error) {
+    if (error instanceof SubscriptionError) {
+      return res.status(error.status).json({
+        message: error.message,
+        code: error.code,
+        details: error.details
+      })
+    }
+    if (consumedUsage?.id) {
+      await refundAiQuestion(consumedUsage.id).catch(() => {})
+    }
     return res
       .status(500)
       .json({ message: 'Unable to generate educational guidance right now.' })
   }
 })
+
+app.get('/api/learning-paths', authMiddleware, requirePlan('INTERMEDIATE'), asyncRoute(async (req, res) => {
+  res.json(await premium.getPersonalisedLearningPath(req.user.id))
+}))
+
+app.get('/api/glossary', authMiddleware, requirePlan('INTERMEDIATE'), (req, res) => {
+  res.json({ terms: premium.getTerminologyLibrary(req.query.q) })
+})
+
+app.get('/api/challenges/monthly', authMiddleware, requirePlan('INTERMEDIATE'), (req, res) => {
+  res.json({ tier: 'monthly', questions: premium.getChallengeQuestions('monthly') })
+})
+
+app.post('/api/challenges/monthly/submit', authMiddleware, requirePlan('INTERMEDIATE'), (req, res) => {
+  res.json(premium.gradeChallenge('monthly', req.body?.answers || {}))
+})
+
+app.get('/api/courses', authMiddleware, requirePlan('ADVANCED'), (req, res) => {
+  res.json({ courses: premium.getSpecialisedCourses() })
+})
+
+app.get('/api/materials', authMiddleware, requirePlan('ADVANCED'), (req, res) => {
+  res.json({ materials: premium.getDownloadableMaterials() })
+})
+
+app.get('/api/materials/:materialId/download', authMiddleware, requirePlan('ADVANCED'), (req, res) => {
+  const material = premium.getMaterialById(req.params.materialId)
+  if (!material) return res.status(404).json({ message: 'Material not found.' })
+  res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
+  res.setHeader('Content-Disposition', `attachment; filename="${material.filename}"`)
+  return res.send(material.content)
+})
+
+app.get('/api/challenges/exclusive', authMiddleware, requirePlan('ADVANCED'), (req, res) => {
+  res.json({ tier: 'exclusive', questions: premium.getChallengeQuestions('exclusive') })
+})
+
+app.post('/api/challenges/exclusive/submit', authMiddleware, requirePlan('ADVANCED'), (req, res) => {
+  res.json(premium.gradeChallenge('exclusive', req.body?.answers || {}))
+})
+
+app.get('/api/support/tickets', authMiddleware, requirePlan('ADVANCED'), asyncRoute(async (req, res) => {
+  res.json({ tickets: await premium.getSupportTickets(req.user.id) })
+}))
+
+app.post('/api/support/tickets', authMiddleware, requirePlan('ADVANCED'), asyncRoute(async (req, res) => {
+  try {
+    const ticket = await premium.createSupportTicket(req.user.id, req.body || {})
+    return res.status(201).json({ ticket })
+  } catch (error) {
+    if (error.status === 400) {
+      return res.status(400).json({ message: error.message })
+    }
+    throw error
+  }
+}))
 
 app.get('/api/debug/users', authMiddleware, asyncRoute(async (req, res) => {
   if (req.user.role !== 'ADMIN') {
@@ -410,8 +569,15 @@ app.get('/api/debug/users', authMiddleware, asyncRoute(async (req, res) => {
 
 app.use((err, req, res, next) => {
   console.error(err)
+  if (err instanceof SubscriptionError || err instanceof PaystackError) {
+    return res.status(err.status).json({
+      message: err.message,
+      code: err.code,
+      details: err.details || undefined
+    })
+  }
   const unavailable = typeof err.code === 'string' && err.code.startsWith('P1')
-  res.status(unavailable ? 503 : 500).json({
+  return res.status(unavailable ? 503 : 500).json({
     message: unavailable
       ? 'Database service is unavailable.'
       : 'Internal server error.'
