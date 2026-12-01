@@ -1,6 +1,6 @@
 const express = require('express')
 const { authMiddleware } = require('../middleware/auth')
-const marketData = require('../services/marketData')
+const market = require('../services/marketSimulation')
 const trading = require('../services/tradingService')
 
 const router = express.Router()
@@ -21,12 +21,12 @@ const handle = handler => async (req, res) => {
   }
 }
 
-router.get('/assets', (req, res) => {
-  res.json({ dataMode: 'DEMO_SIMULATION', assets: marketData.getAssets() })
-})
+router.get('/assets', handle(async (req, res) => {
+  res.json({ dataMode: 'DEMO_SIMULATION', assets: await market.getAssets() })
+}))
 
-router.get('/assets/:ticker/candles', (req, res) => {
-  const candles = marketData.getCandles(
+router.get('/assets/:ticker/candles', handle(async (req, res) => {
+  const candles = await market.getCandles(
     req.params.ticker,
     String(req.query.timeframe || '1D')
   )
@@ -34,21 +34,21 @@ router.get('/assets/:ticker/candles', (req, res) => {
     return res.status(400).json({ message: 'Unknown asset or chart timeframe.' })
   }
   return res.json(candles)
-})
+}))
 
-router.get('/assets/:ticker/order-book', (req, res) => {
-  const orderBook = marketData.getOrderBook(req.params.ticker)
+router.get('/assets/:ticker/order-book', handle(async (req, res) => {
+  const orderBook = await market.getOrderBook(req.params.ticker)
   if (!orderBook) {
     return res.status(404).json({ message: 'Asset was not found.' })
   }
   return res.json(orderBook)
-})
+}))
 
-router.get('/assets/:ticker', (req, res) => {
-  const asset = marketData.getAsset(req.params.ticker)
+router.get('/assets/:ticker', handle(async (req, res) => {
+  const asset = await market.getAsset(req.params.ticker)
   if (!asset) return res.status(404).json({ message: 'Asset was not found.' })
   return res.json(asset)
-})
+}))
 
 router.get('/account', authMiddleware, handle(async (req, res) => {
   res.json(await trading.getAccount(req.authenticatedUser))

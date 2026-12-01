@@ -208,14 +208,17 @@ const getCandles = (ticker, timeframe) => {
   }
 }
 
-const getOrderBook = ticker => {
+const getOrderBook = (ticker, currentPrice) => {
   const asset = findAsset(ticker)
   if (!asset) return null
+  const price = Number.isFinite(Number(currentPrice))
+    ? Number(currentPrice)
+    : asset.price
   const seed = [...asset.ticker].reduce(
     (total, character) => total + character.charCodeAt(0),
     0
   )
-  const spread = asset.price * 0.0004
+  const spread = price * 0.0004
   let bidTotal = 0
   let askTotal = 0
   const bids = []
@@ -227,12 +230,12 @@ const getOrderBook = ticker => {
     bidTotal += bidQuantity
     askTotal += askQuantity
     bids.push({
-      price: Number((asset.price - spread / 2 - level * spread * 0.7).toFixed(2)),
+      price: Number((price - spread / 2 - level * spread * 0.7).toFixed(2)),
       quantity: bidQuantity,
       total: bidTotal
     })
     asks.push({
-      price: Number((asset.price + spread / 2 + level * spread * 0.7).toFixed(2)),
+      price: Number((price + spread / 2 + level * spread * 0.7).toFixed(2)),
       quantity: askQuantity,
       total: askTotal
     })

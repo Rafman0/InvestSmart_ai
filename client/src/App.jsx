@@ -38,6 +38,7 @@ import {
   Coins,
   GraduationCap,
   LayoutDashboard,
+  Menu,
   Newspaper,
   ShieldCheck,
   Sparkles,
@@ -45,23 +46,17 @@ import {
   TrendingUp,
   UserRound,
   Wallet,
+  X,
 } from "lucide-react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./App.css";
 
 const TradingTerminal = lazy(() => import("./components/TradingTerminal"));
 
-const API_BASE_URL = "http://localhost:5000/api";
-const api = axios.create({ baseURL: API_BASE_URL });
-
-const defaultChartData = [
-  { name: "Jan", value: 24 },
-  { name: "Feb", value: 30 },
-  { name: "Mar", value: 28 },
-  { name: "Apr", value: 41 },
-  { name: "May", value: 52 },
-  { name: "Jun", value: 60 },
-];
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || "/api",
+  withCredentials: true,
+});
 
 const featureCards = [
   {
@@ -152,52 +147,62 @@ function App() {
 }
 
 function AuthProvider({ children }) {
-  const [user, setUser] = useState(() =>
-    JSON.parse(localStorage.getItem("investsmart-user") || "null"),
-  );
-  const [token, setToken] = useState(
-    localStorage.getItem("investsmart-token") || "",
-  );
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
-    api.defaults.headers.common.Authorization = token ? `Bearer ${token}` : "";
-    if (token) {
-      localStorage.setItem("investsmart-token", token);
-    } else {
+    let active = true;
+    try {
       localStorage.removeItem("investsmart-token");
-    }
-  }, [token]);
-
-  useEffect(() => {
-    if (user) {
-      localStorage.setItem("investsmart-user", JSON.stringify(user));
-    } else {
       localStorage.removeItem("investsmart-user");
+    } catch (error) {
+      console.error("Could not clear the legacy browser auth data.", error);
     }
-  }, [user]);
 
-  const login = async (payload) => {
+    api
+      .get("/auth/me")
+      .then(({ data }) => {
+        if (active) setUser(data.user);
+      })
+      .catch((error) => {
+        if (error.response?.status !== 401) {
+          console.error("Could not restore the authenticated session.", error);
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = useCallback(async (payload) => {
     const response = await api.post("/auth/login", payload);
-    setToken(response.data.token);
     setUser(response.data.user);
     return response.data;
-  };
+  }, []);
 
-  const register = async (payload) => {
+  const register = useCallback(async (payload) => {
     const response = await api.post("/auth/register", payload);
-    setToken(response.data.token);
     setUser(response.data.user);
     return response.data;
-  };
+  }, []);
 
-  const logout = useCallback(() => {
-    setUser(null);
-    setToken("");
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch (error) {
+      console.error("Could not clear the server session.", error);
+    } finally {
+      setUser(null);
+    }
   }, []);
 
   const value = useMemo(
-    () => ({ user, token, login, register, logout }),
-    [user, token, login, register, logout],
+    () => ({ user, authLoading, login, register, logout }),
+    [user, authLoading, login, register, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -284,11 +289,17 @@ function AppRouter() {
 }
 
 function ProtectedRoute({ children }) {
-  const { user } = useAuth();
+  const { user, authLoading } = useAuth();
+  if (authLoading) return <DashboardSkeleton />;
   return user ? children : <Navigate to="/login" replace />;
 }
 
-function BrandLogo({ compact = false, className = "", linkTo = null }) {
+function BrandLogo({
+  compact = false,
+  className = "",
+  linkTo = null,
+  onClick,
+}) {
   const logo = (
     <div className="brand-logo">
       <img src="/investsmart-ai-logo.svg" alt="InvestSmart AI logo" />
@@ -301,7 +312,12 @@ function BrandLogo({ compact = false, className = "", linkTo = null }) {
   }
 
   return (
-    <Link className={className} to={linkTo} aria-label="Go to home page">
+    <Link
+      className={className}
+      to={linkTo}
+      aria-label="Go to home page"
+      onClick={onClick}
+    >
       {logo}
     </Link>
   );
@@ -309,6 +325,8 @@ function BrandLogo({ compact = false, className = "", linkTo = null }) {
 
 function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { user, authLoading } = useAuth();
+  const closeMenu = () => setMenuOpen(false);
 
   return (
     <div className="landing-shell">
@@ -319,12 +337,16 @@ function LandingPage() {
               className="navbar-brand"
               href="#top"
               aria-label="Go to home page"
+              onClick={closeMenu}
             >
               <BrandLogo compact />
             </a>
             <button
               className="navbar-toggler"
               type="button"
+              aria-label={
+                menuOpen ? "Close navigation menu" : "Open navigation menu"
+              }
               data-bs-toggle="collapse"
               data-bs-target="#mainNav"
               aria-controls="mainNav"
@@ -351,24 +373,45 @@ function LandingPage() {
                               ? "#features"
                               : "#faq"
                       }
+                      onClick={closeMenu}
                     >
                       {item}
                     </a>
                   </li>
                 ))}
-                <li className="nav-item">
-                  <Link className="nav-link" to="/login">
-                    Login
-                  </Link>
-                </li>
-                <li className="nav-item">
-                  <Link
-                    className="btn btn-primary nav-cta"
-                    to="/register"
-                  >
-                    Get Started
-                  </Link>
-                </li>
+                {!authLoading &&
+                  (user ? (
+                    <li className="nav-item">
+                      <Link
+                        className="btn btn-primary nav-cta"
+                        to="/dashboard"
+                        onClick={closeMenu}
+                      >
+                        Dashboard
+                      </Link>
+                    </li>
+                  ) : (
+                    <>
+                      <li className="nav-item">
+                        <Link
+                          className="nav-link"
+                          to="/login"
+                          onClick={closeMenu}
+                        >
+                          Login
+                        </Link>
+                      </li>
+                      <li className="nav-item">
+                        <Link
+                          className="btn btn-primary nav-cta"
+                          to="/register"
+                          onClick={closeMenu}
+                        >
+                          Get Started
+                        </Link>
+                      </li>
+                    </>
+                  ))}
               </ul>
             </div>
           </div>
@@ -388,10 +431,7 @@ function LandingPage() {
                   in one place.
                 </p>
                 <div className="hero-actions">
-                  <Link
-                    className="btn btn-primary"
-                    to="/register"
-                  >
+                  <Link className="btn btn-primary" to="/register">
                     Start Learning Free
                   </Link>
                   <a className="btn btn-outline-light" href="#features">
@@ -678,7 +718,12 @@ function LoginPage() {
       });
       navigate("/dashboard");
     } catch (err) {
-      setError(err.response?.data?.message || "Login failed.");
+      setError(
+        err.response?.data?.message ||
+          (err.request
+            ? "Unable to reach the server. Please make sure the API server is running."
+            : "Login failed."),
+      );
     } finally {
       setLoading(false);
     }
@@ -760,7 +805,12 @@ function RegisterPage() {
       });
       navigate("/dashboard");
     } catch (err) {
-      setError(err.response?.data?.message || "Registration failed.");
+      setError(
+        err.response?.data?.message ||
+          (err.request
+            ? "Unable to reach the server. Please make sure the API server is running."
+            : "Registration failed."),
+      );
     } finally {
       setLoading(false);
     }
@@ -772,12 +822,13 @@ function RegisterPage() {
       subtitle="Start your financial education journey."
       brandCompact
     >
-      <form className="auth-form" onSubmit={handleSubmit}>
+      <form className="auth-form" autoComplete="off" onSubmit={handleSubmit}>
         <div className="form-group">
           <label>Full name</label>
           <input
             value={form.fullName}
             onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            autoComplete="off"
             required
           />
         </div>
@@ -787,6 +838,7 @@ function RegisterPage() {
             type="email"
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
+            autoComplete="off"
             required
           />
         </div>
@@ -796,6 +848,7 @@ function RegisterPage() {
             type="password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
+            autoComplete="new-password"
             required
           />
         </div>
@@ -807,6 +860,7 @@ function RegisterPage() {
             onChange={(e) =>
               setForm({ ...form, passwordConfirmation: e.target.value })
             }
+            autoComplete="new-password"
             required
           />
         </div>
@@ -842,43 +896,7 @@ function DashboardPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const { logout, user } = useAuth();
-
-  const fallbackData = useMemo(
-    () => ({
-      welcome: `Welcome back, ${user?.fullName?.split(" ")[0] || "Learner"}!`,
-      stats: {
-        lessonsCompleted: 2,
-        quizPerformance: 83,
-        portfolioBalance: 15000,
-        learningStreak: 7,
-        progress: 68,
-      },
-      portfolio: {
-        value: 15000,
-        pnl: 245.67,
-        percent: 1.8,
-        range: "1M",
-      },
-      marketNews: [
-        {
-          id: "news-demo",
-          title: "Markets are watching inflation signals",
-          source: "Demo feed",
-          category: "Macro",
-        },
-      ],
-      lessons: [
-        {
-          id: "lesson-demo-1",
-          title: "Introduction to Investing",
-          difficulty: "BEGINNER",
-          completed: false,
-        },
-      ],
-    }),
-    [user?.fullName],
-  );
+  const { logout } = useAuth();
 
   useEffect(() => {
     let mounted = true;
@@ -904,7 +922,7 @@ function DashboardPage() {
           "The dashboard service is unavailable right now.";
 
         setError(message);
-        setData(fallbackData);
+        setData(null);
       } finally {
         if (mounted) {
           setLoading(false);
@@ -917,7 +935,7 @@ function DashboardPage() {
     return () => {
       mounted = false;
     };
-  }, [fallbackData, logout, user]);
+  }, [logout]);
 
   if (loading && !data) {
     return <DashboardSkeleton />;
@@ -1013,7 +1031,7 @@ function DashboardPage() {
             </div>
             <div className="chart-wrap">
               <ResponsiveContainer width="100%" height={260}>
-                <AreaChart data={defaultChartData}>
+                <AreaChart data={data.portfolio.history}>
                   <defs>
                     <linearGradient
                       id="dashboardFill"
@@ -1128,6 +1146,7 @@ function DashboardPage() {
 }
 
 function DashboardLayout({ children, logout }) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const navItems = [
     { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
     { label: "Learning Hub", to: "/lessons", icon: BookOpen },
@@ -1141,13 +1160,62 @@ function DashboardLayout({ children, logout }) {
     { label: "Settings", to: "/dashboard", icon: UserRound },
   ];
 
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    const closeOnDesktopResize = () => {
+      if (window.innerWidth >= 768) setSidebarOpen(false);
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeOnDesktopResize);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeOnDesktopResize);
+    };
+  }, [sidebarOpen]);
+
   return (
     <div className="dashboard-shell">
-      <aside className="dashboard-sidebar">
-        <BrandLogo compact className="sidebar-brand" linkTo="/" />
+      <button
+        className={`dashboard-sidebar-backdrop${sidebarOpen ? " is-visible" : ""}`}
+        type="button"
+        aria-label="Close navigation menu"
+        tabIndex={sidebarOpen ? 0 : -1}
+        onClick={() => setSidebarOpen(false)}
+      />
+      <aside
+        id="dashboard-sidebar"
+        className={`dashboard-sidebar${sidebarOpen ? " is-open" : ""}`}
+      >
+        <BrandLogo
+          compact
+          className="sidebar-brand"
+          linkTo="/"
+          onClick={() => setSidebarOpen(false)}
+        />
+        <button
+          className="sidebar-close"
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setSidebarOpen(false)}
+        >
+          <X size={22} />
+        </button>
         <nav className="sidebar-nav">
           {navItems.map(({ label, to, icon: Icon }) => (
-            <NavLink key={label} className="nav-link" to={to}>
+            <NavLink
+              key={label}
+              className="nav-link"
+              to={to}
+              onClick={() => setSidebarOpen(false)}
+            >
               <Icon size={18} />
               <span>{label}</span>
             </NavLink>
@@ -1155,14 +1223,32 @@ function DashboardLayout({ children, logout }) {
           <button
             className="nav-link logout-button"
             type="button"
-            onClick={logout}
+            onClick={() => {
+              setSidebarOpen(false);
+              logout();
+            }}
           >
             <ArrowRight size={18} />
             <span>Logout</span>
           </button>
         </nav>
       </aside>
-      <main className="dashboard-main">{children}</main>
+      <div className="dashboard-content">
+        <header className="mobile-dashboard-header">
+          <button
+            className="mobile-menu-button"
+            type="button"
+            aria-label="Open navigation menu"
+            aria-controls="dashboard-sidebar"
+            aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu size={23} />
+          </button>
+          <span className="mobile-dashboard-title">InvestSmart AI</span>
+        </header>
+        <main className="dashboard-main">{children}</main>
+      </div>
     </div>
   );
 }
@@ -1349,10 +1435,10 @@ function TutorPage() {
 }
 
 function SimulatorPage() {
-  const { token, logout } = useAuth();
+  const { logout } = useAuth();
   return (
     <DashboardLayout logout={logout}>
-      <TradingTerminal token={token} logout={logout} />
+      <TradingTerminal logout={logout} />
     </DashboardLayout>
   );
 }

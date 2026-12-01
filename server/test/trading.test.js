@@ -1,6 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const marketData = require('../src/services/marketData')
+const {
+  createRandomGenerator,
+  nextSimulatedPrice
+} = require('../src/services/marketSimulation')
 const { TradingError, createOrder } = require('../src/services/tradingService')
 
 test('demo assets have unique symbols and explicit simulation metadata', () => {
@@ -44,6 +48,18 @@ test('simulated order book labels illustrative liquidity and provides a spread',
   assert.equal(book.bids.length, 8)
   assert.equal(book.asks.length, 8)
   assert.ok(book.spread > 0)
+})
+
+test('simulated quotes move deterministically within a bounded tick', () => {
+  const firstRandom = createRandomGenerator(123)
+  const secondRandom = createRandomGenerator(123)
+  const firstPrice = nextSimulatedPrice(220.36, firstRandom)
+  const matchingPrice = nextSimulatedPrice(220.36, secondRandom)
+
+  assert.equal(firstPrice.toString(), matchingPrice.toString())
+  assert.notEqual(firstPrice.toString(), '220.36')
+  assert.ok(firstPrice.gt(220.36 * 0.9985))
+  assert.ok(firstPrice.lt(220.36 * 1.0015))
 })
 
 test('invalid simulated orders are rejected before database access', async () => {

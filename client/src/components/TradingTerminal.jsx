@@ -39,8 +39,14 @@ import {
 } from "lightweight-charts";
 import "./TradingTerminal.css";
 
+const apiBase = import.meta.env.VITE_API_URL || "/api";
 const tradingApi = axios.create({
-  baseURL: "http://localhost:5000/api/trading",
+  baseURL: `${apiBase}/trading`,
+  withCredentials: true,
+});
+const userApi = axios.create({
+  baseURL: apiBase,
+  withCredentials: true,
 });
 
 const timeframes = ["1m", "5m", "15m", "30m", "1H", "4H", "1D", "1W", "1M"];
@@ -75,10 +81,6 @@ const formatDate = value =>
         minute: "2-digit",
       })
     : "—";
-
-const authenticatedConfig = token => ({
-  headers: { Authorization: `Bearer ${token}` },
-});
 
 function calculateEma(values, period) {
   const multiplier = 2 / (period + 1);
@@ -432,8 +434,8 @@ function DataTable({ columns, rows, empty }) {
           <tr>{columns.map(column => <th key={column.label}>{column.label}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map(row => (
-            <tr key={row.id}>
+          {rows.map((row, index) => (
+            <tr key={row.id || row.asset?.ticker || row.reference || index}>
               {columns.map(column => (
                 <td key={column.label}>{column.render(row)}</td>
               ))}
@@ -445,7 +447,7 @@ function DataTable({ columns, rows, empty }) {
   );
 }
 
-export default function TradingTerminal({ token, logout }) {
+export default function TradingTerminal({ logout }) {
   const [assets, setAssets] = useState([]);
   const [selectedTicker, setSelectedTicker] = useState("");
   const [timeframe, setTimeframe] = useState("1D");
@@ -457,14 +459,7 @@ export default function TradingTerminal({ token, logout }) {
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("ALL");
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("investsmart-watchlist") || "[]");
-    } catch (error) {
-      console.error("Could not read the saved watchlist.", error);
-      return [];
-    }
-  });
+  const [favorites, setFavorites] = useState([]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [side, setSide] = useState("BUY");
   const [orderType, setOrderType] = useState("MARKET");
@@ -473,6 +468,7 @@ export default function TradingTerminal({ token, logout }) {
   const [submitting, setSubmitting] = useState(false);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [pendingOrder, setPendingOrder] = useState(null);
+  const submittingRef = useRef(false);
   const [activeTab, setActiveTab] = useState("positions");
   const [indicators, setIndicators] = useState({
     sma: false,
@@ -503,12 +499,9 @@ export default function TradingTerminal({ token, logout }) {
   const numberOfPositions = terminal?.positions?.length || 0;
 
   const refreshTerminal = useCallback(async () => {
-    const { data } = await tradingApi.get(
-      "/terminal",
-      authenticatedConfig(token),
-    );
+    const { data } = await tradingApi.get("/terminal");
     setTerminal(data);
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -517,7 +510,7 @@ export default function TradingTerminal({ token, logout }) {
         const { data } = await tradingApi.get("/assets");
         if (!active) return;
         setAssets(data.assets);
-        setSelectedTicker(data.assets[0]?.ticker || "");
+        setSelectedTicker(current => current || data.assets[0]?.ticker || "");
       } catch (requestError) {
         if (active) {
           setError(
@@ -528,8 +521,10 @@ export default function TradingTerminal({ token, logout }) {
       }
     };
     loadAssets();
+    const interval = window.setInterval(loadAssets, 30000);
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
   }, []);
 
@@ -562,13 +557,14 @@ export default function TradingTerminal({ token, logout }) {
   useEffect(() => {
     if (!selectedTicker) return undefined;
     let active = true;
-    Promise.all([
-      tradingApi.get(
-        `/assets/${selectedTicker}/candles?timeframe=${timeframe}`,
-      ),
-      tradingApi.get(`/assets/${selectedTicker}/order-book`),
-    ])
-      .then(([candleResponse, bookResponse]) => {
+    const loadMarketDetails = async () => {
+      try {
+        const [candleResponse, bookResponse] = await Promise.all([
+          tradingApi.get(
+            `/assets/${selectedTicker}/candles?timeframe=${timeframe}`,
+          ),
+          tradingApi.get(`/assets/${selectedTicker}/order-book`),
+        ]);
         if (!active) return;
         setChartState({
           ticker: selectedTicker,
@@ -576,24 +572,57 @@ export default function TradingTerminal({ token, logout }) {
           candles: candleResponse.data.candles,
         });
         setBookState({ ticker: selectedTicker, data: bookResponse.data });
-      })
-      .catch(requestError => {
+      } catch (requestError) {
         if (active) {
-          setChartState({ ticker: selectedTicker, timeframe, candles: [] });
           setError(
             requestError.response?.data?.message ||
               "Could not load chart or simulated order-book data.",
           );
         }
-      })
+      }
+    };
+    loadMarketDetails();
+    const interval = window.setInterval(loadMarketDetails, 15000);
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
   }, [selectedTicker, timeframe]);
 
   useEffect(() => {
-    localStorage.setItem("investsmart-watchlist", JSON.stringify(favorites));
-  }, [favorites]);
+    let active = true;
+    const loadWatchlist = async () => {
+      try {
+        const legacyWatchlist = localStorage.getItem("investsmart-watchlist");
+        if (legacyWatchlist) {
+          let tickers;
+          try {
+            tickers = JSON.parse(legacyWatchlist);
+          } catch (parseError) {
+            console.error("Could not migrate the saved watchlist.", parseError);
+            localStorage.removeItem("investsmart-watchlist");
+          }
+          if (Array.isArray(tickers)) {
+            await userApi.post("/watchlist", { tickers });
+            localStorage.removeItem("investsmart-watchlist");
+          }
+        }
+        const { data } = await userApi.get("/watchlist");
+        if (active) setFavorites(data.tickers);
+      } catch (requestError) {
+        if (active) {
+          setError(
+            requestError.response?.data?.message ||
+              "Could not load your saved watchlist.",
+          );
+        }
+      }
+    };
+    loadWatchlist();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -611,17 +640,25 @@ export default function TradingTerminal({ token, logout }) {
   }, [confirmationOpen]);
 
   useEffect(() => {
-    if (!terminal?.openOrders?.length) return undefined;
+    let active = true;
     const interval = window.setInterval(() => {
       refreshTerminal().catch(requestError => {
+        if (!active) return;
+        if (requestError.response?.status === 401) {
+          logout();
+          return;
+        }
         setError(
           requestError.response?.data?.message ||
-            "Could not refresh open simulated orders.",
+            "Could not refresh your simulated portfolio.",
         );
       });
-    }, 15000);
-    return () => window.clearInterval(interval);
-  }, [refreshTerminal, terminal?.openOrders?.length]);
+    }, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [logout, refreshTerminal]);
 
   const filteredAssets = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -638,12 +675,21 @@ export default function TradingTerminal({ token, logout }) {
     });
   }, [assets, category, favorites, favoritesOnly, search]);
 
-  const toggleFavorite = ticker => {
-    setFavorites(current =>
-      current.includes(ticker)
-        ? current.filter(item => item !== ticker)
-        : [...current, ticker],
-    );
+  const toggleFavorite = async ticker => {
+    try {
+      if (favorites.includes(ticker)) {
+        await userApi.delete(`/watchlist/${encodeURIComponent(ticker)}`);
+        setFavorites(current => current.filter(item => item !== ticker));
+      } else {
+        const { data } = await userApi.post("/watchlist", { tickers: [ticker] });
+        setFavorites(data.tickers);
+      }
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message ||
+          "Could not update your saved watchlist.",
+      );
+    }
   };
 
   const selectAsset = ticker => {
@@ -703,23 +749,12 @@ export default function TradingTerminal({ token, logout }) {
   };
 
   const placeOrder = async () => {
-    if (!pendingOrder) return;
+    if (!pendingOrder || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    let data;
     try {
-      const { data } = await tradingApi.post(
-        "/orders",
-        pendingOrder,
-        authenticatedConfig(token),
-      );
-      setConfirmationOpen(false);
-      setPendingOrder(null);
-      await refreshTerminal();
-      setToast(
-        data.order.status === "FILLED"
-          ? `${data.order.side} order filled in the simulator.`
-          : `${data.order.side} limit order is open; simulated matching checks will run periodically.`,
-      );
-      setActiveTab(data.order.status === "OPEN" ? "orders" : "positions");
+      ({ data } = await tradingApi.post("/orders", pendingOrder));
     } catch (requestError) {
       if (requestError.response?.status === 401) {
         logout();
@@ -729,17 +764,41 @@ export default function TradingTerminal({ token, logout }) {
             "Could not place the simulated order.",
         );
       }
+      submittingRef.current = false;
+      setSubmitting(false);
+      return;
+    }
+
+    setConfirmationOpen(false);
+    setPendingOrder(null);
+    setToast(
+      data.duplicate
+        ? "This order was already processed; no additional balance was deducted."
+        : data.order.status === "FILLED"
+          ? `${data.order.side} order filled in the simulator.`
+          : `${data.order.side} limit order is open; simulated matching checks will run periodically.`,
+    );
+    setActiveTab(data.order.status === "OPEN" ? "orders" : "positions");
+    try {
+      await refreshTerminal();
+    } catch (requestError) {
+      if (requestError.response?.status === 401) {
+        logout();
+      } else {
+        setError(
+          requestError.response?.data?.message ||
+            "The order was accepted, but your portfolio could not refresh. Your order will not be submitted again.",
+        );
+      }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const cancelOrder = async order => {
     try {
-      await tradingApi.delete(
-        `/orders/${order.id}`,
-        authenticatedConfig(token),
-      );
+      await tradingApi.delete(`/orders/${order.id}`);
       await refreshTerminal();
       setToast(`${order.reference} cancelled. Reserved virtual funds were released.`);
     } catch (requestError) {
@@ -1111,6 +1170,8 @@ export default function TradingTerminal({ token, logout }) {
                 <div><span>Starting virtual balance</span><strong>{formatCurrency(account?.startingBalance)}</strong></div>
                 <div><span>Available cash</span><strong>{formatCurrency(account?.availableCash)}</strong></div>
                 <div><span>Invested value</span><strong>{formatCurrency(account?.investedValue)}</strong></div>
+                <div><span>Realized P/L</span><strong className={(account?.realizedPnl || 0) >= 0 ? "terminal-up" : "terminal-down"}>{formatCurrency(account?.realizedPnl)}</strong></div>
+                <div><span>Unrealized P/L</span><strong className={(account?.unrealizedPnl || 0) >= 0 ? "terminal-up" : "terminal-down"}>{formatCurrency(account?.unrealizedPnl)}</strong></div>
                 <div><span>Total virtual P/L</span><strong className={(account?.totalPnl || 0) >= 0 ? "terminal-up" : "terminal-down"}>{formatCurrency(account?.totalPnl)}</strong></div>
               </div>
               {portfolioChart.length > 1 ? (

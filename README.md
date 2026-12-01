@@ -30,7 +30,7 @@ npm run prisma:deploy
 node src/server.js
 ```
 
-Configure `DATABASE_URL` to point to a running PostgreSQL database before applying migrations. Set `VIRTUAL_STARTING_BALANCE` to choose the starting paper-trading balance for new accounts. Virtual orders, positions, and trade history are stored with Prisma; market quotes and chart candles use clearly labeled generated demo data and are not live prices.
+Configure `DATABASE_URL` to point to a running PostgreSQL database before applying migrations. Set `VIRTUAL_STARTING_BALANCE` to choose the starting paper-trading balance for new accounts. Virtual orders, positions, trade history, simulated quotes, and OHLCV candles are stored with Prisma. The simulator updates persisted prices every 10 seconds by default; `MARKET_SIMULATION_INTERVAL_MS` can change the interval (minimum 1000 ms), and `MARKET_SIMULATION_SEED` can make a run reproducible. These are generated demo prices, not live market data or brokerage orders.
 
 ## Demo login
 

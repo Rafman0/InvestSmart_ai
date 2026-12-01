@@ -36,20 +36,11 @@ const ensureAccount = async authenticatedUser => {
   }
 
   return prisma.$transaction(async tx => {
-    let user = await tx.user.findUnique({
-      where: { email: authenticatedUser.email }
+    const user = await tx.user.findUnique({
+      where: { id: authenticatedUser.id }
     })
     if (!user) {
-      user = await tx.user.create({
-        data: {
-          id: authenticatedUser.id,
-          email: authenticatedUser.email,
-          fullName: authenticatedUser.fullName || 'InvestSmart Learner',
-          passwordHash:
-            authenticatedUser.passwordHash || 'managed-by-investsmart-auth',
-          role: authenticatedUser.role === 'ADMIN' ? 'ADMIN' : 'USER'
-        }
-      })
+      throw new TradingError('Authenticated user was not found.', 401)
     }
 
     const wallet = await tx.virtualWallet.findUnique({
@@ -114,8 +105,7 @@ const ensureAccount = async authenticatedUser => {
 }
 
 const calculatePosition = holding => {
-  const asset = marketData.findAsset(holding.asset.ticker)
-  const currentPrice = decimal(asset?.price || holding.asset.price)
+  const currentPrice = decimal(holding.asset.price)
   const quantity = decimal(holding.quantity)
   const averageCost = decimal(holding.avgCost)
   const marketValue = money(quantity.mul(currentPrice))
@@ -143,6 +133,54 @@ const calculatePosition = holding => {
   }
 }
 
+const calculatePortfolioValues = (
+  wallet,
+  holdings,
+  openBuyOrders,
+  sellTransactions = []
+) => {
+  const reservedCash = openBuyOrders.reduce(
+    (total, order) => total.plus(order.reservedCash),
+    ZERO
+  )
+  const marketValue = holdings.reduce(
+    (total, holding) =>
+      total.plus(decimal(holding.quantity).mul(holding.asset.price)),
+    ZERO
+  )
+  const costBasis = holdings.reduce(
+    (total, holding) =>
+      total.plus(decimal(holding.quantity).mul(holding.avgCost)),
+    ZERO
+  )
+  const investedValue = money(marketValue)
+  const unrealizedPnl = money(marketValue.minus(costBasis))
+  const realizedPnl = money(
+    sellTransactions.reduce(
+      (total, transaction) => total.plus(transaction.realizedPnl),
+      ZERO
+    )
+  )
+  const totalValue = money(
+    decimal(wallet.currentBalance).plus(reservedCash).plus(marketValue)
+  )
+  const totalPnl = money(totalValue.minus(wallet.startingBalance))
+  const pnlPercent = decimal(wallet.startingBalance).isZero()
+    ? ZERO
+    : totalPnl.div(wallet.startingBalance).mul(100)
+
+  return {
+    reservedCash,
+    investedValue,
+    costBasis: money(costBasis),
+    totalValue,
+    totalPnl,
+    realizedPnl,
+    unrealizedPnl,
+    pnlPercent
+  }
+}
+
 const recordPortfolioSnapshot = async (tx, userId) => {
   const [wallet, holdings, openBuyOrders] = await Promise.all([
     tx.virtualWallet.findUnique({ where: { userId } }),
@@ -160,10 +198,7 @@ const recordPortfolioSnapshot = async (tx, userId) => {
     ZERO
   )
   const invested = holdings.reduce((total, holding) => {
-    const quote = marketData.findAsset(holding.asset.ticker)
-    return total.plus(
-      decimal(holding.quantity).mul(quote?.price || holding.asset.price)
-    )
+    return total.plus(decimal(holding.quantity).mul(holding.asset.price))
   }, ZERO)
   const value = money(
     decimal(wallet.currentBalance).plus(reservedCash).plus(invested)
@@ -332,39 +367,47 @@ const fillOrder = async (
 const processOpenOrders = async (userId, tx = prisma) => {
   const orders = await tx.virtualOrder.findMany({
     where: { userId, status: 'OPEN' },
+    include: { asset: { select: { ticker: true, price: true } } },
     orderBy: { createdAt: 'asc' }
   })
 
   for (const order of orders) {
-    const quote = marketData.findAsset(
-      (
-        await tx.asset.findUnique({
-          where: { id: order.assetId },
-          select: { ticker: true }
-        })
-      )?.ticker
-    )
-    if (!quote) continue
+    if (!marketData.findAsset(order.asset.ticker)) continue
 
     const limitPrice = decimal(order.limitPrice)
     const eligible =
       order.side === 'BUY'
-        ? decimal(quote.price).lte(limitPrice)
-        : decimal(quote.price).gte(limitPrice)
+        ? decimal(order.asset.price).lte(limitPrice)
+        : decimal(order.asset.price).gte(limitPrice)
     if (!eligible) continue
 
     const reservation =
       order.side === 'BUY'
         ? decimal(order.reservedCash)
         : decimal(order.quantity)
-    await fillOrder(tx, order, quote.price, { reservedCash: reservation })
+    await fillOrder(tx, order, order.asset.price, { reservedCash: reservation })
+  }
+}
+
+const processOpenOrdersForAllUsers = async () => {
+  const openOrders = await prisma.virtualOrder.findMany({
+    where: { status: 'OPEN' },
+    distinct: ['userId'],
+    select: { userId: true }
+  })
+
+  for (const { userId } of openOrders) {
+    await prisma.$transaction(
+      tx => processOpenOrders(userId, tx),
+      serializable
+    )
   }
 }
 
 const getAccount = async authenticatedUser => {
   const user = await ensureAccount(authenticatedUser)
   await prisma.$transaction(tx => processOpenOrders(user.id, tx), serializable)
-  const [wallet, holdings, openBuyOrders] = await Promise.all([
+  const [wallet, holdings, openBuyOrders, sellTransactions] = await Promise.all([
     prisma.virtualWallet.findUnique({ where: { userId: user.id } }),
     prisma.virtualHolding.findMany({
       where: { userId: user.id, quantity: { gt: ZERO } },
@@ -374,31 +417,33 @@ const getAccount = async authenticatedUser => {
     prisma.virtualOrder.findMany({
       where: { userId: user.id, status: 'OPEN', side: 'BUY' },
       select: { reservedCash: true }
+    }),
+    prisma.tradingTransaction.findMany({
+      where: { userId: user.id, type: 'SELL' },
+      select: { realizedPnl: true }
     })
   ])
-  const reservedCash = openBuyOrders.reduce(
-    (total, order) => total + asNumber(order.reservedCash),
-    0
+  const values = calculatePortfolioValues(
+    wallet,
+    holdings,
+    openBuyOrders,
+    sellTransactions
   )
   const positions = holdings.map(calculatePosition)
-  const investedValue = positions.reduce(
-    (sum, item) => sum + item.marketValue,
-    0
-  )
-  const totalValue =
-    asNumber(wallet.currentBalance) + reservedCash + investedValue
 
   return {
     currency: 'USD',
     dataMode: 'VIRTUAL_PORTFOLIO',
     startingBalance: asNumber(wallet.startingBalance),
     availableCash: asNumber(wallet.currentBalance),
-    reservedCash: Number(reservedCash.toFixed(2)),
-    investedValue: Number(investedValue.toFixed(2)),
-    totalValue: Number(totalValue.toFixed(2)),
-    totalPnl: Number(
-      (totalValue - asNumber(wallet.startingBalance)).toFixed(2)
-    ),
+    reservedCash: asNumber(values.reservedCash),
+    investedValue: asNumber(values.investedValue),
+    costBasis: asNumber(values.costBasis),
+    totalValue: asNumber(values.totalValue),
+    totalPnl: asNumber(values.totalPnl),
+    realizedPnl: asNumber(values.realizedPnl),
+    unrealizedPnl: asNumber(values.unrealizedPnl),
+    pnlPercent: Number(values.pnlPercent.toDecimalPlaces(2).toString()),
     positions
   }
 }
@@ -469,8 +514,8 @@ const createOrder = async (authenticatedUser, input) => {
   }
 
   const user = await ensureAccount(authenticatedUser)
-  return prisma
-    .$transaction(async tx => {
+  const executeOrder = () =>
+    prisma.$transaction(async tx => {
       await processOpenOrders(user.id, tx)
 
       const duplicate = await tx.virtualOrder.findUnique({
@@ -479,7 +524,8 @@ const createOrder = async (authenticatedUser, input) => {
             userId: user.id,
             idempotencyKey: input.idempotencyKey
           }
-        }
+        },
+        include: { asset: { select: { ticker: true } } }
       })
       if (duplicate)
         return { order: serializeOrder(duplicate), duplicate: true }
@@ -487,7 +533,10 @@ const createOrder = async (authenticatedUser, input) => {
       const databaseAsset = await tx.asset.findUnique({
         where: { ticker: asset.ticker }
       })
-      const marketPrice = decimal(asset.price)
+      if (!databaseAsset) {
+        throw new TradingError('The selected simulated asset was not found.', 404)
+      }
+      const marketPrice = decimal(databaseAsset.price)
       const reservedCash =
         input.type === 'LIMIT' && input.side === 'BUY'
           ? money(limitPrice.mul(quantity))
@@ -563,24 +612,36 @@ const createOrder = async (authenticatedUser, input) => {
         }
       }
       const updated = await tx.virtualOrder.findUnique({
-        where: { id: order.id }
+        where: { id: order.id },
+        include: { asset: { select: { ticker: true } } }
       })
       if (updated.status === 'OPEN') {
         await recordPortfolioSnapshot(tx, user.id)
       }
       return { order: serializeOrder(updated), duplicate: false }
     }, serializable)
-    .catch(async error => {
-      if (error.code === 'P2002') {
+
+  const submitOrder = async retry => {
+    try {
+      return await executeOrder()
+    } catch (error) {
+      if (error.code === 'P2002' || error.code === 'P2034') {
         const duplicate = await prisma.virtualOrder.findFirst({
           where: { userId: user.id, idempotencyKey: input.idempotencyKey },
           include: { asset: { select: { ticker: true } } }
         })
-        if (duplicate)
+        if (duplicate) {
           return { order: serializeOrder(duplicate), duplicate: true }
+        }
+        if (error.code === 'P2034' && retry < 2) {
+          return submitOrder(retry + 1)
+        }
       }
       throw error
-    })
+    }
+  }
+
+  return submitOrder(0)
 }
 
 const cancelOrder = async (authenticatedUser, orderId) => {
@@ -707,7 +768,7 @@ const getPortfolio = authenticatedUser =>
       }),
       prisma.portfolioSnapshot.findMany({
         where: { userId },
-        orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: 'desc' },
         take: 250
       }),
       prisma.virtualOrder.findMany({
@@ -715,30 +776,32 @@ const getPortfolio = authenticatedUser =>
         select: { reservedCash: true }
       })
     ])
-    const reservedCash = openBuyOrders.reduce(
-      (total, order) => total + asNumber(order.reservedCash),
-      0
+    const sellTransactions = await prisma.tradingTransaction.findMany({
+      where: { userId, type: 'SELL' },
+      select: { realizedPnl: true }
+    })
+    const values = calculatePortfolioValues(
+      wallet,
+      holdings,
+      openBuyOrders,
+      sellTransactions
     )
     const positions = holdings.map(calculatePosition)
-    const investedValue = positions.reduce(
-      (sum, item) => sum + item.marketValue,
-      0
-    )
-    const totalValue =
-      asNumber(wallet.currentBalance) + reservedCash + investedValue
 
     return {
       currency: 'USD',
       startingBalance: asNumber(wallet.startingBalance),
       availableCash: asNumber(wallet.currentBalance),
-      reservedCash: Number(reservedCash.toFixed(2)),
-      investedValue: Number(investedValue.toFixed(2)),
-      totalValue: Number(totalValue.toFixed(2)),
-      totalPnl: Number(
-        (totalValue - asNumber(wallet.startingBalance)).toFixed(2)
-      ),
+      reservedCash: asNumber(values.reservedCash),
+      investedValue: asNumber(values.investedValue),
+      costBasis: asNumber(values.costBasis),
+      totalValue: asNumber(values.totalValue),
+      totalPnl: asNumber(values.totalPnl),
+      realizedPnl: asNumber(values.realizedPnl),
+      unrealizedPnl: asNumber(values.unrealizedPnl),
+      pnlPercent: Number(values.pnlPercent.toDecimalPlaces(2).toString()),
       positions,
-      performance: snapshots.map(snapshot => ({
+      performance: snapshots.reverse().map(snapshot => ({
         time: snapshot.createdAt,
         value: asNumber(snapshot.value),
         pnl: asNumber(snapshot.pnl)
@@ -778,5 +841,6 @@ module.exports = {
   getOrders,
   getOrderHistory,
   getTradeHistory,
-  getPortfolio
+  getPortfolio,
+  processOpenOrdersForAllUsers
 }

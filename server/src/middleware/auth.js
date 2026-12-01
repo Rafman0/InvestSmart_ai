@@ -1,29 +1,57 @@
 const jwt = require('jsonwebtoken')
-const { findUserById } = require('../services/dataStore')
+const prisma = require('../config/prisma')
+const {
+  SESSION_COOKIE_NAME,
+  getJwtSecret
+} = require('../config/auth')
 
-const authMiddleware = (req, res, next) => {
-  const authHeader = req.headers.authorization
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+const getSessionToken = req => {
+  const cookieHeader = req.headers.cookie || ''
+  const sessionCookie = cookieHeader
+    .split(';')
+    .map(cookie => cookie.trim())
+    .find(cookie => cookie.startsWith(`${SESSION_COOKIE_NAME}=`))
+  if (!sessionCookie) return null
+  try {
+    return decodeURIComponent(
+      sessionCookie.slice(SESSION_COOKIE_NAME.length + 1)
+    )
+  } catch {
+    return null
+  }
+}
+
+const authMiddleware = async (req, res, next) => {
+  const token = getSessionToken(req)
+  if (!token) {
     return res.status(401).json({ message: 'Authentication required.' })
   }
 
-  const token = authHeader.split(' ')[1]
+  let decoded
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'dev-secret')
-    const user = findUserById(decoded.id)
+    decoded = jwt.verify(token, getJwtSecret())
+  } catch (error) {
+    return res.status(401).json({ message: 'Invalid token.' })
+  }
+
+  if (typeof decoded.sub !== 'string') {
+    return res.status(401).json({ message: 'Invalid token.' })
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.sub },
+      select: { id: true, fullName: true, email: true, role: true }
+    })
     if (!user) {
       return res.status(401).json({ message: 'User not found.' })
     }
     req.authenticatedUser = user
-    req.user = {
-      id: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      role: user.role
-    }
-    next()
+    req.user = user
+    return next()
   } catch (error) {
-    return res.status(401).json({ message: 'Invalid token.' })
+    console.error('Authentication lookup failed:', error)
+    return res.status(503).json({ message: 'Authentication is unavailable.' })
   }
 }
 

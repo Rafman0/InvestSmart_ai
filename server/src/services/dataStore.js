@@ -1,6 +1,5 @@
-const bcrypt = require('bcryptjs')
-
-const users = []
+const prisma = require('../config/prisma')
+const tradingService = require('./tradingService')
 const lessons = [
   {
     id: 'lesson-intro-1',
@@ -172,134 +171,140 @@ const marketAssets = [
   }
 ]
 
-const getSeedUser = async () => ({
-  id: 'seed-user',
-  fullName: 'Avery Stone',
-  email: 'demo@investsmart.ai',
-  role: 'USER',
-  passwordHash: await bcrypt.hash('Password123!', 10),
-  wallets: [{ id: 'wallet-1', startingBalance: 15000, currentBalance: 15000 }],
-  holdings: [],
-  lessonProgress: []
-})
+const ensureLessons = async () =>
+  prisma.$transaction(async tx => {
+    const savedIds = new Map()
+    for (const lesson of lessons) {
+      const category = await tx.lessonCategory.upsert({
+        where: { name: lesson.category },
+        create: { name: lesson.category },
+        update: {}
+      })
+      const savedLesson = await tx.lesson.upsert({
+        where: { slug: lesson.slug },
+        create: {
+          id: lesson.id,
+          title: lesson.title,
+          slug: lesson.slug,
+          description: lesson.description,
+          difficulty: lesson.difficulty,
+          estimatedMinutes: lesson.estimatedMinutes,
+          content: lesson.content,
+          keyTakeaways: lesson.keyTakeaways,
+          categoryId: category.id
+        },
+        update: {
+          title: lesson.title,
+          description: lesson.description,
+          difficulty: lesson.difficulty,
+          estimatedMinutes: lesson.estimatedMinutes,
+          content: lesson.content,
+          keyTakeaways: lesson.keyTakeaways,
+          categoryId: category.id
+        }
+      })
+      savedIds.set(lesson.id, savedLesson.id)
+    }
+    return savedIds
+  })
 
-const seedDemoUser = async () => {
-  const seedUser = await getSeedUser()
-  if (!users.some(user => user.email === seedUser.email)) {
-    users.push(seedUser)
-  }
-}
-
-seedDemoUser()
-
-const findUserByEmail = email =>
-  users.find(user => user.email.toLowerCase() === email.toLowerCase())
-const findUserById = id => users.find(user => user.id === id)
-
-const createUser = async ({ fullName, email, password }) => {
-  const passwordHash = await bcrypt.hash(password, 10)
-  const newUser = {
-    id: `user-${Date.now()}`,
-    fullName,
-    email,
-    role: 'USER',
-    passwordHash,
-    wallets: [
-      {
-        id: `wallet-${Date.now()}`,
-        startingBalance: 15000,
-        currentBalance: 15000
+const ensureQuizQuestions = async () =>
+  prisma.$transaction(async tx => {
+    const category = await tx.quizCategory.upsert({
+      where: { name: 'Fundamentals' },
+      create: { name: 'Fundamentals' },
+      update: {}
+    })
+    for (const question of quizQuestions) {
+      await tx.quizQuestion.upsert({
+        where: { id: question.id },
+        create: {
+          id: question.id,
+          categoryId: category.id,
+          question: question.question,
+          difficulty: 'BEGINNER',
+          explanation: question.explanation
+        },
+        update: {
+          categoryId: category.id,
+          question: question.question,
+          difficulty: 'BEGINNER',
+          explanation: question.explanation
+        }
+      })
+      for (const [index, text] of question.options.entries()) {
+        await tx.quizOption.upsert({
+          where: { id: `${question.id}-option-${index}` },
+          create: {
+            id: `${question.id}-option-${index}`,
+            questionId: question.id,
+            text,
+            isCorrect: index === question.correctIndex
+          },
+          update: {
+            questionId: question.id,
+            text,
+            isCorrect: index === question.correctIndex
+          }
+        })
       }
-    ],
-    holdings: [],
-    lessonProgress: []
-  }
-  users.push(newUser)
-  return newUser
+    }
+  })
+
+const getLessons = async userId => {
+  const savedIds = await ensureLessons()
+  const completedLessons = await prisma.lessonProgress.findMany({
+    where: { userId, completed: true },
+    select: { lessonId: true }
+  })
+  const completedIds = new Set(
+    completedLessons.map(progress => progress.lessonId)
+  )
+  return lessons.map(lesson => {
+    const id = savedIds.get(lesson.id)
+    return { ...lesson, id, completed: completedIds.has(id) }
+  })
 }
 
-const getUserDashboard = userId => {
-  const user = findUserById(userId)
-  if (!user) return null
+const markLessonComplete = async (userId, lessonId) => {
+  const savedIds = await ensureLessons()
+  const savedLessonId = savedIds.get(lessonId)
+  if (!savedLessonId) return null
 
-  const totalValue =
-    (user.wallets?.[0]?.currentBalance || 0) +
-    (user.holdings || []).reduce(
-      (sum, holding) => sum + holding.quantity * holding.avgCost,
-      0
-    )
-
-  return {
-    welcome: `Welcome back, ${user.fullName.split(' ')[0]}!`,
-    stats: {
-      lessonsCompleted: user.lessonProgress.filter(item => item.completed)
-        .length,
-      quizPerformance: 83,
-      portfolioBalance: user.wallets?.[0]?.currentBalance || 0,
-      learningStreak: 7,
-      progress: 68
+  return prisma.lessonProgress.upsert({
+    where: {
+      userId_lessonId: { userId, lessonId: savedLessonId }
     },
-    portfolio: {
-      value: totalValue,
-      pnl: 245.67,
-      percent: 1.8,
-      range: '1M'
+    create: {
+      userId,
+      lessonId: savedLessonId,
+      completed: true,
+      completedAt: new Date()
     },
-    marketNews: news,
-    assets: marketAssets,
-    lessons: lessons.map(lesson => ({
-      ...lesson,
-      completed: !!user.lessonProgress.find(
-        p => p.lessonId === lesson.id && p.completed
-      )
-    }))
-  }
+    update: { completed: true, completedAt: new Date() }
+  })
 }
 
-const getLessons = userId => {
-  const user = findUserById(userId)
-  return lessons.map(lesson => ({
-    ...lesson,
-    completed: !!user?.lessonProgress.find(
-      p => p.lessonId === lesson.id && p.completed
-    )
-  }))
-}
-
-const markLessonComplete = (userId, lessonId) => {
-  const user = findUserById(userId)
-  if (!user) return null
-
-  const existing = user.lessonProgress.find(p => p.lessonId === lessonId)
-  if (existing) {
-    existing.completed = true
-    existing.completedAt = new Date().toISOString()
-    return existing
-  }
-
-  const progress = {
-    lessonId,
-    completed: true,
-    startedAt: new Date().toISOString(),
-    completedAt: new Date().toISOString()
-  }
-  user.lessonProgress.push(progress)
-  return progress
-}
-
-const getQuizzes = () =>
-  quizQuestions.map(question => ({
+const getQuizzes = async () => {
+  await ensureQuizQuestions()
+  return quizQuestions.map(question => ({
     ...question,
     options: question.options
   }))
+}
 
-const submitQuiz = (userId, payload) => {
-  const user = findUserById(userId)
-  if (!user) return null
+const submitQuiz = async (userId, payload) => {
+  await ensureQuizQuestions()
 
   let correct = 0
   const results = quizQuestions.map(question => {
-    const selectedIndex = payload.answers[question.id] ?? null
+    const rawIndex = payload.answers?.[question.id]
+    const selectedIndex =
+      Number.isInteger(rawIndex) &&
+      rawIndex >= 0 &&
+      rawIndex < question.options.length
+        ? rawIndex
+        : null
     const isCorrect = selectedIndex === question.correctIndex
     if (isCorrect) correct += 1
     return {
@@ -312,6 +317,24 @@ const submitQuiz = (userId, payload) => {
   })
 
   const percentage = (correct / quizQuestions.length) * 100
+  await prisma.quizAttempt.create({
+    data: {
+      userId,
+      score: correct,
+      total: quizQuestions.length,
+      percentage,
+      answers: {
+        create: results.map(result => ({
+          questionId: result.questionId,
+          selectedOptionId:
+            result.selectedIndex === null
+              ? null
+              : `${result.questionId}-option-${result.selectedIndex}`,
+          isCorrect: result.isCorrect
+        }))
+      }
+    }
+  })
 
   return {
     totalQuestions: quizQuestions.length,
@@ -326,59 +349,92 @@ const getNews = () => news
 
 const getArticles = () => articles
 
-const getSimulator = userId => {
-  const user = findUserById(userId)
-  return {
-    wallet: user?.wallets?.[0] || { currentBalance: 15000 },
-    assets: marketAssets,
-    holdings: user?.holdings || []
-  }
-}
-
-const executeTrade = (userId, trade) => {
-  const user = findUserById(userId)
-  if (!user) return null
-  const asset = marketAssets.find(item => item.ticker === trade.ticker)
-  if (!asset) return null
-
-  const currentBalance = user.wallets[0].currentBalance
-  const totalCost = asset.price * trade.quantity
-  if (trade.type === 'BUY' && currentBalance < totalCost) {
-    throw new Error('Insufficient virtual balance.')
-  }
-
-  const existing = user.holdings.find(
-    holding => holding.ticker === trade.ticker
-  )
-  if (trade.type === 'BUY') {
-    const nextQuantity = (existing?.quantity || 0) + trade.quantity
-    const nextAvgCost = existing
-      ? (existing.quantity * existing.avgCost + totalCost) / nextQuantity
-      : totalCost / trade.quantity
-    if (existing) {
-      existing.quantity = nextQuantity
-      existing.avgCost = nextAvgCost
-    } else {
-      user.holdings.push({
-        ticker: trade.ticker,
-        quantity: trade.quantity,
-        avgCost: asset.price
+const getUserDashboard = async user => {
+  const account = await tradingService.getAccount(user)
+  const [userLessons, attempts, snapshots, completedProgress] =
+    await Promise.all([
+      getLessons(user.id),
+      prisma.quizAttempt.findMany({
+        where: { userId: user.id },
+        select: { percentage: true }
+      }),
+      prisma.portfolioSnapshot.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'asc' },
+        take: 100
+      }),
+      prisma.lessonProgress.findMany({
+        where: {
+          userId: user.id,
+          completed: true,
+          completedAt: { not: null }
+        },
+        select: { completedAt: true },
+        orderBy: { completedAt: 'desc' }
       })
-    }
-    user.wallets[0].currentBalance = currentBalance - totalCost
-  } else {
-    if (!existing || existing.quantity < trade.quantity) {
-      throw new Error('You do not own enough shares to sell.')
-    }
-    existing.quantity -= trade.quantity
-    user.wallets[0].currentBalance = currentBalance + totalCost
+    ])
+  const averageQuizScore = attempts.length
+    ? attempts.reduce((sum, attempt) => sum + attempt.percentage, 0) /
+      attempts.length
+    : 0
+  const completedDates = new Set(
+    completedProgress.map(progress =>
+      progress.completedAt.toISOString().slice(0, 10)
+    )
+  )
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+  let streakDate = completedDates.has(today.toISOString().slice(0, 10))
+    ? today
+    : completedDates.has(yesterday.toISOString().slice(0, 10))
+      ? yesterday
+      : null
+  let learningStreak = 0
+  while (
+    streakDate &&
+    completedDates.has(streakDate.toISOString().slice(0, 10))
+  ) {
+    learningStreak += 1
+    streakDate = new Date(streakDate)
+    streakDate.setUTCDate(streakDate.getUTCDate() - 1)
   }
+  const portfolioPercent = account.startingBalance
+    ? Number(
+        ((account.totalPnl / account.startingBalance) * 100).toFixed(2)
+      )
+    : 0
+  const completedCount = userLessons.filter(lesson => lesson.completed).length
 
-  return { success: true, balance: user.wallets[0].currentBalance }
+  return {
+    welcome: `Welcome back, ${user.fullName.split(' ')[0]}!`,
+    stats: {
+      lessonsCompleted: completedCount,
+      quizPerformance: Number(averageQuizScore.toFixed(0)),
+      portfolioBalance: account.availableCash,
+      learningStreak,
+      progress: userLessons.length
+        ? Math.round((completedCount / userLessons.length) * 100)
+        : 0
+    },
+    portfolio: {
+      value: account.totalValue,
+      pnl: account.totalPnl,
+      percent: portfolioPercent,
+      range: '1M',
+      history: snapshots.map(snapshot => ({
+        name: snapshot.createdAt.toLocaleDateString(),
+        value: Number(snapshot.value)
+      }))
+    },
+    marketNews: news,
+    assets: marketAssets,
+    lessons: userLessons
+  }
 }
 
-const getAdminStats = () => ({
-  totalUsers: users.length,
+const getAdminStats = async () => ({
+  totalUsers: await prisma.user.count(),
   activeLessons: lessons.length,
   quizCount: quizQuestions.length,
   marketNewsCount: news.length,
@@ -387,11 +443,6 @@ const getAdminStats = () => ({
 })
 
 module.exports = {
-  users,
-  getSeedUser,
-  findUserByEmail,
-  findUserById,
-  createUser,
   getUserDashboard,
   getLessons,
   markLessonComplete,
@@ -399,8 +450,6 @@ module.exports = {
   submitQuiz,
   getNews,
   getArticles,
-  getSimulator,
-  executeTrade,
   getAdminStats,
   marketAssets
 }
